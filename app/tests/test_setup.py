@@ -676,7 +676,8 @@ class Jobs(Base):
         f = [x for x in s.found() if x['kind'] == 'pack']
         self.assertEqual(len(f), 1)
         self.assertTrue(f[0]['size_ok'])
-        j = s.use(f[0]['path'])
+        self.assertEqual(s.use(f[0]['path']), {'job': None, 'noted': True, 'kind': 'pack', 'id': 'small'})
+        j = s.start('small', False)
         self.assertIsNone(j.get('error'), j)
         self.assertEqual(j['items'][0]['source'], 'found')
         self.assertEqual(self.wait(s)['state'], 'done')
@@ -696,6 +697,7 @@ class Jobs(Base):
         mine = self.home / 'Downloads' / 'Lastbook-Small.zip'
         before = (mine.stat().st_size, mine.stat().st_mtime_ns, sha(mine.read_bytes()))
         bad_explicit.use(str(mine))
+        bad_explicit.start('small', False)
         j = self.wait(bad_explicit)
         self.assertEqual(j['error']['code'], 'found_mismatch')      # not 'checksum': nothing was downloaded
         self.assertEqual(j['error']['file'], str(mine))
@@ -710,6 +712,20 @@ class Jobs(Base):
         self.assertEqual([n for n, _, _ in self.files.log], ['Lastbook-Small.zip'])
         self.assertEqual((mine.stat().st_size, mine.stat().st_mtime_ns), before[:2])
 
+    def test_a_chosen_file_that_does_not_match_is_asked_about_once(self):
+        """Then it is left out: starting again downloads the file. Chosen by hand again, it is checked and asked about again."""
+        mine = self.home / 'Downloads' / 'Lastbook-Small.zip'
+        mine.write_bytes(self.zip[:-1] + bytes([self.zip[-1] ^ 0xff]))
+        s = self.setup()
+        for again in range(2):
+            self.assertTrue(s.use(str(mine))['noted'])
+            s.start('small', False)
+            self.assertEqual(self.wait(s)['error']['code'], 'found_mismatch')
+        self.assertEqual(self.files.log, [])
+        self.assertEqual(s.start('small', False)['items'][0]['source'], 'download')
+        self.assertEqual(self.wait(s)['state'], 'done')
+        self.assertEqual([n for n, _, _ in self.files.log], ['Lastbook-Small.zip'])
+
     def test_use_existing_library(self):
         lib = self.tmp / 'elsewhere' / 'LastbookData'
         (lib / 'library-data').mkdir(parents=True)
@@ -721,8 +737,7 @@ class Jobs(Base):
         (self.tmp / 'empty').mkdir()
         self.assertEqual(s.use(str(self.tmp / 'empty'))['code'], 'not_library')
         s.job = None
-        self.assertEqual(s.use(str(self.tmp))['items'][0]['kind'], 'pack')     # a folder holding a pack zip: that zip is used
-        self.wait(s)
+        self.assertEqual(s.use(str(self.tmp))['kind'], 'pack')     # a folder holding a pack zip: that zip is used
 
     def test_restart_mid_download(self):
         """A child process downloads and is killed; a new Setup finds the job paused and resumes with Range."""
@@ -1405,6 +1420,35 @@ class MapInParts(Base):
         self.assertEqual(s.start(None, False, map_id='ES')['items'][0]['source'], 'found')
         self.assertEqual(self.wait(s)['state'], 'done')
         self.assertEqual(self.files.log, [])
+
+    def test_a_library_file_chosen_in_the_first_run_keeps_the_rest_of_the_choice(self):
+        """1.1.0 and before: choosing the Small zip started at once, so the library went in without the map, the AI or the folder chosen."""
+        mf, files, names = self.in_parts()
+        mine = self.home / 'Downloads' / 'Lastbook-Small.zip'
+        mine.write_bytes(self.zip)
+        s = self.setup(manifest=mf)
+        self.assertEqual(s.use(str(mine)), {'job': None, 'noted': True, 'kind': 'pack', 'id': 'small'})
+        self.assertIsNone(s.public_job())
+        self.assertEqual(s.use(str(self.home / 'Downloads'))['kind'], 'pack')      # the folder that holds it: the same
+        place = self.tmp / 'elsewhere'
+        j = s.start('small', True, str(place), map_id='ES')
+        self.assertEqual([(i['kind'], i['source']) for i in j['items']], [('pack', 'found'), ('map', 'download'), ('model', 'download')])
+        self.assertEqual(self.wait(s)['state'], 'done')
+        self.assertEqual(self.asked('Lastbook-Small.zip'), [])
+        lib, _ = api.startup(self.settings)
+        self.assertEqual((lib, install.map_name(lib)), (place / 'LastbookData', 'ES'))
+        self.assertTrue((lib / 'models' / 'model.gguf').is_file())
+        self.assertTrue(mine.is_file())
+
+    def test_a_file_chosen_after_a_cancel_is_noted(self):
+        """A cancelled job stays as the last one: it is not the answer to choosing a file."""
+        mf, _, names = self.in_parts()
+        (self.tmp / names[0]).write_bytes(self.files.data[names[0]])
+        s = self.setup(manifest=mf)
+        self.files.pace = 0.01
+        s.start('small', False)
+        self.assertEqual(s.cancel()['error']['code'], 'cancelled')
+        self.assertEqual(s.use(str(self.tmp / names[0])), {'job': None, 'noted': True, 'kind': 'map', 'id': 'ES'})
 
     def test_a_damaged_part_is_fetched_again_alone(self):
         mf, _, names = self.in_parts()

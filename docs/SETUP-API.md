@@ -188,5 +188,8 @@ Lastbook ES: a map in parts (added 2026-12-26). GitHub Releases takes files unde
   packed any other way is left out of the list, and the rest of the list still counts.
 - `"kind": "country"` marks the map that has every region in it: the setup page puts it first and has it chosen, and with it installed
   every region counts as included. `state.recommend.ai` leaves room for it in first-run setup.
+- In first-run setup, `use` with a file (a library's zip, a map's, the model) starts nothing: it answers `{job: null, noted: true, kind,
+  id}` and keeps the file for the `start` that follows, which installs everything chosen on the page. In manage mode it starts at once.
+  A file chosen this way that does not match its SHA-256 fails the job with `found_mismatch`, as before.
 - Versions before 1.1.0 do not know parts, and they read the manifest of the latest release. The published manifest never lists a map
   in parts; the app carries it in its own (`packaging/release_manifest.py --publish-out`).

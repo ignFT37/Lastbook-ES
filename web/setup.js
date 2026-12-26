@@ -231,14 +231,14 @@
     const partOf = f => { const m = f.kind === 'map' && mapById(f.id); return m && (m.files || []).length > 1 ? m : null };   // one row for a map in parts, once all of them are here
     const found = (S.found || []).map((f, i) => !f.rejected && partOf(f) && (toGet(partOf(f)) || f.name !== partOf(f).files[0].name) ? '' : f.rejected ? `<div class="s-found off">${ico('file')}<span><b>${esc(f.name || f.path.split(/[\\/]/).pop())}</b><small>${esc(home(f.path))} · doesn’t match the published file, so it is not used</small></span></div>`
       : f.size_ok === false ? '' : `<div class="s-found">${ico(f.kind === 'library' ? 'folder' : 'file')}<span><b>${esc(f.kind === 'library' ? 'A Lastbook library' : f.kind === 'model' ? 'The local AI file' : partOf(f) ? partOf(f).title + ' map' : (packById(f.id) ? packById(f.id).title + ' library' : f.title || f.name))}</b><small>${esc(home(f.path))}${f.size ? ' · ' + size(partOf(f) ? packDl(partOf(f)) : f.size) : ''}</small></span>
-        <button class="btn plain" data-use="${i}">Use the file you already have</button></div>`).join('');
+        ${c || f.kind === 'library' ? `<button class="btn plain" data-use="${i}">Use the file you already have</button>` : '<span class="s-badge here">Already here</span>'}</div>`).join('');
 
     main.innerHTML = `${c ? `<button class="s-link" id="toManage">${ico('back')}<span>Library and local AI</span></button>` : ''}
       <h1>${c ? 'Change the library' : 'Set up Lastbook'}</h1>
       ${c ? '' : '<p class="lead">Choose your map and library. Lastbook downloads them for offline use.</p>'}
       ${computer()}
       ${c ? '' : recommendLine()}
-      ${found ? `<h2>Found on this computer</h2><div class="s-founds">${found}</div>` : ''}
+      ${found ? `<h2>Found on this computer</h2>${!c && (S.found || []).some(f => f.kind !== 'library' && f.size_ok) ? '<p class="s-mapnote">Setup uses the files it finds here instead of downloading them again.</p>' : ''}<div class="s-founds">${found}</div>` : ''}
       <section id="mapBox" class="s-map-panel" aria-label="Your local map"></section>
       <h2 id="packH">Library</h2>
       <div class="s-opts" role="radiogroup" aria-labelledby="packH">${packCards}</div>
@@ -346,10 +346,12 @@
       if (r && r.error) throw new Error(r.error);
       if (r && r.noted) {
         S = await call('state').catch(() => S);
-        const f = (S.found || []).find(x => x.path === path) || {};
-        if (f.kind === 'map') choice.map = f.id; else choice.ai = true;
+        if (r.kind === 'pack') choice.pack = r.id; else if (r.kind === 'map') choice.map = r.id; else if (r.kind === 'model') choice.ai = true;
+        shortfall = null;
         chooseView();
-        const n = $('#haveNote'); n.hidden = false; n.textContent = f.kind === 'map' ? `The ${mapName(f.id)} map will be used. No need to download it.` : 'The local AI file will be used. No need to download it.';
+        const what = r.kind === 'pack' ? `The ${packById(r.id).title} library` : r.kind === 'map' ? `The ${mapName(r.id)} map` : r.kind === 'model' ? 'The local AI file' : 'The address search file';
+        const left = r.kind === 'map' ? toGet(mapById(r.id)) : 0;      // one part of a map in parts: the others are still to come
+        const n = $('#haveNote'); n.hidden = false; n.textContent = left ? `The file you chose will be used. ${size(left)} of the ${mapName(r.id)} map is still to download.` : `${what} will be used. No need to download it.`;
         return;
       }
       S.job = r; go(r.state === 'done' ? 'done' : 'job'); poll();

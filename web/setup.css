@@ -52,7 +52,7 @@ html.plat-mac.in-app .s-top{padding-top:30px}   /* below the traffic lights of a
 .s-founds{display:grid;gap:8px}
 .s-found{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:12px 14px;border-radius:var(--r);background:var(--paper);border:1px solid var(--line2)}
 .s-found>svg{width:24px;height:24px;color:var(--ink3);flex:none}
-.s-found>span{flex:1 1 200px;min-width:0}
+.s-found>span:not(.s-badge){flex:1 1 200px;min-width:0}
 .s-found b{display:block;font-size:16.5px}
 .s-found small{display:block;font-size:14px;color:var(--ink2);overflow-wrap:anywhere}
 

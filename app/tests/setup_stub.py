@@ -370,8 +370,8 @@ class H(BaseHTTPRequestHandler):
             f = next((f for f in STUB.found if f['path'] == path), None)
             if not f:
                 return self.send(400, {'error': 'That folder does not hold a Lastbook library.'})
-            if f['kind'] == 'model' and STUB.s.get('mode') != 'manage':
-                return self.send(200, {'job': None, 'noted': True})
+            if f['kind'] != 'library' and STUB.s.get('mode') != 'manage':      # Lastbook ES: in the first run a file is only noted
+                return self.send(200, {'job': None, 'noted': True, 'kind': f['kind'], 'id': f['id']})
             STUB._make(f['id'] if f['kind'] == 'pack' else None, f['kind'] == 'model', use=path)
             return self.send(200, STUB.public())
         if a == 'pick':      # the real engine: {path} or {path: null}; free_bytes and disk asked for in the contract

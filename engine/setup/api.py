@@ -323,10 +323,18 @@ class Setup:
             seen.add(key)
             kind, pid, size = files.get(c.name, ('pack', None, None))
             st = c.stat()
-            rejected = self.rejected.get(str(c)) == (st.st_size, st.st_mtime_ns)
+            rejected = self._is_rejected(c)
             out.append({'kind': kind, 'path': str(c), 'name': c.name, 'id': pid, 'size': st.st_size,
                         'size_ok': size == st.st_size and not rejected, 'rejected': rejected})
         return out
+
+    def _is_rejected(self, path):
+        """Did this file, as it is now, already fail its SHA-256?"""
+        try:
+            st = os.stat(path)
+        except OSError:
+            return False
+        return self.rejected.get(str(path)) == (st.st_size, st.st_mtime_ns)
 
     def _model_path_here(self):
         m = self.manifest.model()
@@ -491,12 +499,14 @@ class Setup:
                 if any(target.iterdir()):
                     return {'error': f'There is already a folder called {DATA_NAME} there that is not a library. Choose another place.', 'code': 'folder'}
             work = _work_for(target)
-            srcs = dict(self.sources)
+            srcs = {n: p for n, p in self.sources.items() if not self._is_rejected(p)}
+            chosen = set(srcs)
             srcs.update(sources or {})
             for f in self.found():
                 if f.get('size_ok') and f['name'] not in srcs and f['kind'] in ('pack', 'model', 'map', 'addresses'):
                     srcs[f['name']] = f['path']
             names = ([f['name'] for f in pack['files']] if pack else []) + ([model['file']] if model else []) + ([f['name'] for f in mp['files']] if mp else []) + ([f['name'] for f in addresses['files']] if addresses else [])
+            explicit = explicit or any(n in chosen for n in names)      # a file the person chose is not swapped for a download unasked
             have = set(srcs)
             need = install.need_bytes(pack, model, have) + _map_need(mp, have) + _map_need(addresses, have)
             preserve_map = bool(pack and cur.get('pack') == pack['id'] and target == self.current and not mp and cur.get('map') not in (None, 'base'))
@@ -724,6 +734,7 @@ class Setup:
                             'plan': {'use_library': str(lib), 'work': str(_work_for(lib)), 'target': str(lib)}}
                 return self.public_job()
         name = p.name
+        self.rejected.pop(str(p), None)      # chosen by hand, perhaps again: checked again, and said again if it still does not match
         for pk in self.manifest.current['packs']:
             for f in pk['files']:
                 if f['name'] == name:
@@ -732,7 +743,9 @@ class Setup:
                     if not pk['available']:
                         return {'error': 'That library is not available in this version.', 'code': 'unavailable'}
                     self.sources[name] = str(p)
-                    return self.start(pk['id'], False, None, {name: str(p)}, explicit=True)
+                    if self.mode == 'manage':
+                        return self.start(pk['id'], False, None, {name: str(p)}, explicit=True)
+                    return self._noted('pack', pk['id'])
         for x in self.manifest.current.get('maps', []):
             for f in x['files']:
                 if f['name'] == name:
@@ -741,7 +754,7 @@ class Setup:
                     self.sources[name] = str(p)
                     if self.mode == 'manage':
                         return self.start(None, False, None, {name: str(p)}, explicit=True, map_id=x['id'])
-                    return self.public_job() or {'job': None, 'noted': True}
+                    return self._noted('map', x['id'])
         for entry in self.manifest.current.get('address_indexes', []):
             for file in entry['files']:
                 if file['name'] != name:
@@ -751,7 +764,7 @@ class Setup:
                 self.sources[name] = str(p)
                 if self.mode == 'manage':
                     return self.start(sources={name: str(p)}, explicit=True, address_id=entry['id'])
-                return self.public_job() or {'job': None, 'noted': True}
+                return self._noted('addresses', entry['id'])
         m = self.manifest.model()
         if m and name == m['file']:
             if p.stat().st_size != m['size']:
@@ -759,8 +772,14 @@ class Setup:
             self.sources[name] = str(p)
             if self.mode == 'manage':
                 return self.start(None, True, None, {name: str(p)}, explicit=True)
-            return self.public_job() or {'job': None, 'noted': True}
+            return self._noted('model', m['id'])
         return {'error': 'That is not a file Lastbook knows. Choose a Lastbook library zip or the model file.', 'code': 'unknown'}
+
+    def _noted(self, kind, what):
+        """Lastbook ES: in the first run a file the person chooses is kept for the start that follows, which installs everything chosen on
+        the screen: library, map, AI and folder. (Starting at once with a library's zip left out the other three.)"""
+        job = self.public_job()
+        return job if job and job['state'] in ACTIVE + ('paused',) else {'job': None, 'noted': True, 'kind': kind, 'id': what}
 
     def finish(self):
         with self.lock:
