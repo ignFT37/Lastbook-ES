@@ -402,8 +402,8 @@ class Setup:
         if elsewhere:
             home_free = free
             free, margin = elsewhere['free_bytes'], _margin(elsewhere['total_bytes'])
-        whole = None if self.current else next((x for x in self.manifest.current.get('maps', []) if x['available'] and x['kind'] == 'country'), None)
-        left = free - need[choice['id']] - _map_need(whole, ())      # Lastbook ES: the first run has all of Spain's map chosen already
+        whole = None if self.current else next((x for x in self.manifest.current.get('maps', []) if x['available'] and x['kind'] == 'countries'), None)
+        left = free - need[choice['id']] - _map_need(whole, ())      # Lastbook ES: the first run has the map of Spain and Portugal chosen already
         ai = bool(model and hw['ai']['fits'] and left >= model['size'] + margin)
         if elsewhere:
             name = elsewhere.get('name') or Path(elsewhere['path']).name or elsewhere['path']

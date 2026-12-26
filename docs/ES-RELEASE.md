@@ -6,7 +6,7 @@
 | What | From | Pinned by |
 |---|---|---|
 | Small library (7.2 GB) | the official download site | size and SHA-256 in the manifest the app carries |
-| The map of all of Spain (5.9 GB, in 3 parts), or one community's (50 MB to 1.9 GB) | assets of this fork's GitHub releases | size and SHA-256 in the same manifest |
+| The map of Spain and mainland Portugal (7.0 GB, in 4 parts), of all of Spain (5.9 GB, in 3) or of one community (50 MB to 1.9 GB) | assets of this fork's GitHub releases | size and SHA-256 in the same manifest |
 | Local AI, Gemma 4 E4B (4.8 GB), optional | Hugging Face, at a fixed revision | size and SHA-256 |
 
 People get it with `LastbookES-<version>-Setup.exe` (step 7 below).
@@ -19,10 +19,11 @@ and the two hosts GitHub redirects release downloads to. `engine/setup/roots.pem
 
 1. **Map data** (reads a data folder, writes the zips, every file under GitHub's 2 GiB limit, and `regions.json`):
    `python tools/build_es_regions.py --data <data folder> --out <release folder> [--regions ES]`
-   Each zip is a map set (`docs/SETUP-API.md`, State maps). `ES` is all of Spain, the one setup has chosen already: its zip is over the
-   limit, so it is cut into `Lastbook-Map-ES.zip.001`, `.002`... The other 19 hold all of Spain at low zoom plus everything inside the
-   community's box (`docs/regions-es-proposed.json`). All have aerial photos, terrain, buildings, water and addresses
-   (`derived/geo/addresses/ES.sqlite`). A map set that has not changed is not built again: its release keeps serving it.
+   Each zip is a map set (`docs/SETUP-API.md`, State maps). `ES-PT` is Spain and mainland Portugal, the one setup has chosen already, and `ES`
+   all of Spain: their zips are over the limit, so they are cut into `Lastbook-Map-ES-PT.zip.001`, `.002`... The other 19 hold all of Spain
+   at low zoom plus everything inside the community's box (`docs/regions-es-proposed.json`). All have aerial photos, terrain, buildings,
+   water and addresses (`derived/geo/addresses/ES.sqlite`, and `PT.sqlite`). A map set that has not changed is not built again: its release
+   keeps serving it. `ES-PT` needs a data folder of its own, with both countries ("Portugal's data", below); the rest, one with Spain only.
 2. **Spanish documents**: `python tools/es_library.py --export derived/spain-library --files <folder with the official PDFs>`
 3. **Small pack entry**: `derived/release/manifest-v1.json`, `{"version": 1, "packs": [<the "small" entry of the official app's manifest>]}`.
 4. **The runner of the local AI**: a folder with `lastbook-llm.exe`, its DLLs and a `SHA256SUMS.txt` that matches them. The official app's
@@ -33,12 +34,14 @@ and the two hosts GitHub redirects release downloads to. `engine/setup/roots.pem
    PY=/c/path/to/python.exe OUT='C:\path\to\build-app' LLM='C:\path\to\runner' \
    MAPS_FROM='C:\path\to\release folder' MAPS_BASE='https://github.com/<owner>/<repo>/releases/download/<tag>' \
    SPAIN_MAP_FROM='C:\path\to\another folder' SPAIN_MAP_BASE='https://github.com/<owner>/<repo>/releases/download/<other tag>' \
+   IBERIA_MAP_FROM='C:\path\to\a third folder' IBERIA_MAP_BASE='https://github.com/<owner>/<repo>/releases/download/<this tag>' \
    SPAIN_LIBRARY='C:\path\to\derived\spain-library' APP_NAME=LastbookES APP_TITLE='Lastbook ES' \
    bash packaging/build_app_windows.sh
    ```
 
    It stops if a package scan fails, if the TLS roots do not verify every host, or if a manifest address is not on the allowed hosts.
-   `SPAIN_MAP_*` is only for when all of Spain and the communities are in two releases (since v1.1.0: v1.1.0 and v1.0.1).
+   `SPAIN_MAP_*` and `IBERIA_MAP_*` are for maps that are in other releases than the communities' (the communities in v1.0.1, all of Spain in
+   v1.1.0, Spain and Portugal in v1.2.0).
    `OUT\manifest-v1.json` is the manifest to publish: the app's own without the maps in parts.
 6. **Checks**: `python app/tests/test_setup.py` and `python packaging/check_tls_roots.py`.
 7. **The installer** (the same Python, and llvm-mingw's clang for its front, as in `packaging/llm/build_llm_windows.sh`):
@@ -53,6 +56,19 @@ and the two hosts GitHub redirects release downloads to. `engine/setup/roots.pem
    uninstaller (`Uninstall Lastbook ES.exe`), so the official Lastbook is never touched. The names and the version come from
    `packaging/lastbook_setup.py`. The version is Lastbook ES's own (the release tag without its "v"; 1.1.11 in v1.0.0, which still
    checked the official site): About's "Check for updates" (`engine/update.py`) reads `app-v1.json` from this fork's latest release.
+
+## Portugal's data
+
+The folder for `ES-PT` holds only `derived/geo/`. Its sources go apart from Spain's: a folder with the 19 Spanish extracts and Portugal's
+(`portugal-latest-free.gpkg.zip`, from Geofabrik; its Madeira and Azores are left out by every tool). In this order:
+
+1. `tools/build_map_es.py` with that folder, `--names` and `--as-of "2026-11-17 in Spain and 2026-12-25 in Portugal"`; then
+   `tools/build_osm_extra_es.py` and `tools/build_osm_heights.py` with the `.osm.pbf` of both countries.
+2. `tools/build_addresses_pt.py` for `addresses/PT.sqlite` (Overture's rows from the Portuguese statistics office, and OpenStreetMap's);
+   `ES.sqlite` is the same file as Spain's folder has.
+3. `tools/build_places_es.py`, and again with `--country PT`; then `tools/build_water_es.py`, which asks the places what is near.
+4. `tools/build_terrain.py --layout copernicus`, with the DEM cells of the whole peninsula.
+5. `tools/fetch_aerial_pt.py`, on a copy of Spain's `aerial.sqlite`.
 
 ## Publish
 

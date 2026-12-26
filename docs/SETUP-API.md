@@ -181,13 +181,16 @@ Built by setup-backend (2026-11-12):
   in manage mode, or is used by the next `start` in first-run setup.
 - Repair skips the map files when a `map-set.json` is present; those are checked against it instead.
 
-Lastbook ES: a map in parts (added 2026-12-26). GitHub Releases takes files under 2 GiB, and the map of all of Spain is one zip of 5.9 GB.
+Lastbook ES: a map in parts (added 2026-12-26). GitHub Releases takes files under 2 GiB, and the map of all of Spain is one zip of 5.9 GB
+(that of Spain and Portugal, 7.0 GB).
 - Its `files` are the zip cut into pieces, in order, each `"kind": "part"` with its own size and SHA-256. They are downloaded, resumed,
   checked and found on the computer one by one, like any file of a map, and then read together as the one zip they are
   (`install.archives`, `install.SplitZip`): nothing is joined on disk. Files are either all zips or all parts of one zip; an entry
   packed any other way is left out of the list, and the rest of the list still counts.
-- `"kind": "country"` marks the map that has every region in it: the setup page puts it first and has it chosen, and with it installed
-  every region counts as included. `state.recommend.ai` leaves room for it in first-run setup.
+- `"kind": "countries"` marks the map that has all the others in it (`ES-PT`, Spain and mainland Portugal, since 1.2.0): the setup page puts it
+  first and has it chosen, and with it installed every map counts as included. `state.recommend.ai` leaves room for it in first-run setup.
+  `"kind": "country"` (`ES`, all of Spain) goes next, and with it installed every community (`"kind": "community"`) counts as included.
+- A map brings its street addresses: `derived/geo/addresses/ES.sqlite`, and `PT.sqlite` with Portugal's. They go when another map replaces it.
 - In first-run setup, `use` with a file (a library's zip, a map's, the model) starts nothing: it answers `{job: null, noted: true, kind,
   id}` and keeps the file for the `start` that follows, which installs everything chosen on the page. In manage mode it starts at once.
   A file chosen this way that does not match its SHA-256 fails the job with `found_mismatch`, as before.

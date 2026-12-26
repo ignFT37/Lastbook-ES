@@ -1429,7 +1429,7 @@ def water_places(q, limit=10, near=None):
             km = haversine(near[0], near[1], lat, lon)[0]
             away = (f" · {km:,.0f} km away" if km >= 1 else ' · nearby') if spain else (f" · {km / 1.609:,.0f} mi away" if km >= 1.6 else ' · nearby')
         out.append((score, {'name': name, 'kind': {'dam': 'Dam', 'reservoir': 'Reservoir', 'lake': 'Lake', 'pond': 'Pond'}[kind],
-                            'detail': (where or ('Spain' if spain else 'United States')) + extra + away, 'lat': lat, 'lon': lon, 'source': 'water', 'onMap': True}))
+                            'detail': (where or ('Spain or Portugal' if spain else 'United States')) + extra + away, 'lat': lat, 'lon': lon, 'source': 'water', 'onMap': True}))
     out.sort(key=lambda t: -t[0])
     return [o for _, o in out[:limit]]
 
@@ -1439,7 +1439,7 @@ def places(q, limit=20, near=None):
     spanish = address_search.is_es_address_query(q)  # "Calle de Alcalá 45, 28014 Madrid": the number comes after the street
     if spanish or address_search.is_address_query(q):
         found = address_search.find_addresses(q, HERE / 'derived' / 'geo', limit=min(limit, 8), near=near)
-        if not spanish:
+        if not spanish and (found or not address_search.is_postcode_query(q)):  # "28014 Madrid" is a place, not the house 28014
             return found
     # A Spanish-looking address may also be a place ("Hospital 12 de Octubre"): its addresses come first, then places.
     if not PLACEDB.exists():
@@ -1484,7 +1484,8 @@ def places(q, limit=20, near=None):
     seen, out = set(), []
     for name, kind, detail, lat, lon, rank, src in rows:
         k = (name.lower(), round(lat, 2), round(lon, 2))
-        if k in seen:
+        if k in seen or (kind in ('city', 'town', 'village') and any(o['name'] == name and o['kind'] == kind and abs(o['lat'] - lat) < .05
+                                                                     and abs(o['lon'] - lon) < .05 for o in out)):  # a town's point and its area
             continue
         seen.add(k)
         out.append({'name': name, 'kind': kind, 'detail': detail, 'lat': lat, 'lon': lon, 'source': src,
@@ -1603,24 +1604,27 @@ def map_info():
         if p.exists() and label:
             geo.append({'label': label, 'status': status, 'path': rel, 'bytes': p.stat().st_size})
     spain = []  # what tools/build_map_es.py, build_addresses_es.py and build_places_es.py added
-    if meta.get('regions'):
-        spain.append({'label': 'Spain: streets, buildings, water, places and help points (OpenStreetMap, via Geofabrik)',
-                      'status': f"Shown on this map · {len(meta['regions'].split(','))} of 19 communities and cities · mapped by {meta.get('data_as_of', '?')}"})
+    in_map = [r for r in (meta.get('regions') or '').split(',') if r]
+    portugal = 'PT' in in_map      # the map of Spain and Portugal; its Portuguese part is the mainland
+    if in_map:
+        spain.append({'label': ('Spain and mainland Portugal' if portugal else 'Spain') + ': streets, buildings, water, places and help points (OpenStreetMap, via Geofabrik)',
+                      'status': f"Shown on this map · {len(in_map) - portugal} of 19 communities and cities{', and Portugal' if portugal else ''} · mapped by {meta.get('data_as_of', '?')}"})
     for path, label in ((HERE / 'derived/geo/addresses/ES.sqlite', 'Spanish street addresses (Overture Maps: scne.es via OpenAddresses, CC BY 4.0)'),
-                        (PLACEDB, 'Spanish place names (GeoNames, OpenStreetMap) and postcode centres (from the addresses)')):
+                        (HERE / 'derived/geo/addresses/PT.sqlite', 'Portuguese street addresses (Overture Maps: Instituto Nacional de Estatística via OpenAddresses, CC BY 4.0; OpenStreetMap, ODbL)'),
+                        (PLACEDB, ('Spanish and Portuguese' if portugal else 'Spanish') + ' place names (GeoNames, OpenStreetMap) and postcode centres (from the addresses)')):
         try:
             m = dict(sqlite3.connect(ro_uri(path), uri=True).execute('SELECT key,value FROM meta').fetchall()) if path.exists() else {}
         except sqlite3.Error:
             m = {}
-        n = m.get('count') or m.get('spain')
+        n = int(m.get('count') or m.get('spain') or 0) + int(m.get('portugal') or 0)
         if n:
-            spain.append({'label': label, 'status': f'{int(n):,} records · used by "Find"'})
+            spain.append({'label': label, 'status': f'{n:,} records · used by "Find"'})
     try:  # tools/build_water_es.py
         w_es = json.loads(dict(sqlite3.connect(ro_uri(WATERDB), uri=True).execute("SELECT key,value FROM meta WHERE key='es'").fetchall()).get('es') or '{}') if WATERDB.exists() else {}
     except (sqlite3.Error, ValueError):
         w_es = {}
     if w_es:
-        spain.append({'label': 'Spain: reservoirs, lakes, ponds and dams (OpenStreetMap' + ('; dams: © Ministerio para la Transición Ecológica y el Reto Demográfico' if w_es.get('miteco_dams') else '') + ')',
+        spain.append({'label': ('Spain and Portugal' if portugal else 'Spain') + ': reservoirs, lakes, ponds and dams (OpenStreetMap' + ('; dams: © Ministerio para la Transición Ecológica y el Reto Demográfico' if w_es.get('miteco_dams') else '') + ')',
                       'status': f"{w_es.get('reservoir', 0):,} reservoirs, {w_es.get('lake', 0):,} lakes, {w_es.get('pond', 0):,} ponds, {w_es.get('dam', 0):,} dams"})
     if AERIALDB.exists():
         try:
@@ -1628,7 +1632,8 @@ def map_info():
         except sqlite3.Error:
             a_es = {}
         if 'Spain' in (a_es.get('area') or ''):  # tools/fetch_aerial_es.py
-            spain.append({'label': 'Spain: aerial photos (PNOA cedido por © Instituto Geográfico Nacional, CC BY 4.0)',
+            spain.append({'label': ('Spain and mainland Portugal' if portugal else 'Spain') + ': aerial photos (PNOA cedido por © Instituto Geográfico Nacional, CC BY 4.0'
+                                   + ('; Ortofotos 2025, Direção-Geral do Território, CC BY 4.0' if portugal else '') + ')',
                           'status': a_es['area'] + ('' if a_es.get('built') else ' · downloading')})
     geo[0:0] = spain
     geo.append({'label': 'US place names (USGS GNIS) and Census 2025 ZIP-code and county centres', 'status': 'Used by "Find a place", together with named lakes, reservoirs and dams', 'path': 'geography/geographic-names/'})
@@ -1703,10 +1708,17 @@ def map_info():
     return {**extra, 'meta': meta, 'datasets': geo, 'national': {k: v for k, v in national_status().items() if k not in ('source', 'database')}, 'version': data_version(), 'aerial_detail': detail, 'aerial_rev': rev, 'terrain_circle': tdetail}
 
 
+@functools.lru_cache(maxsize=1)
+def has_us_places():
+    """Lastbook ES: the place finder of a map of Spain, or of Spain and Portugal, has no rows of the US (tools/build_es_regions.py)."""
+    return bool(_distinct(PLACEDB, 'SELECT 1 FROM place WHERE lon < -60 LIMIT 1'))
+
+
 def pack_datasets(have, spain=()):
     """The panel beside a pack's map says only what this pack's map files hold."""
+    both = any('Portugal' in d['label'] for d in spain)
     area = 'Spain' if spain else 'the area this map details' if have['bounds'] else 'the whole US'
-    out = [{'label': 'Main roads, towns and water for all of Spain (OpenStreetMap)' if spain else 'Main roads, towns and water for the whole US (OpenStreetMap, USGS)',
+    out = [{'label': f'Main roads, towns and water for all of Spain{" and mainland Portugal" if both else ""} (OpenStreetMap)' if spain else 'Main roads, towns and water for the whole US (OpenStreetMap, USGS)',
             'status': 'Shown at every zoom level'}]
     if spain:
         out += spain
@@ -1714,21 +1726,21 @@ def pack_datasets(have, spain=()):
         out.append({'label': f'Streets, places and help points (OpenStreetMap) for {area}', 'status': 'Street detail stops at the edge of this area.' if have['bounds'] else 'Shown when you zoom in'})
     else:
         out.append({'label': 'No street detail or help points', 'status': 'This download has only the base map. Hospitals, water taps and side streets are not in it.'})
-    if PLACEDB.exists():
+    if PLACEDB.exists() and (not spain or has_us_places()):
         out.append({'label': ('US place names' if spain else 'Place names') + ' (USGS GNIS, Census 2025 ZIP codes and counties)', 'status': 'Used by "Find a town, ZIP or place"'})
     if TERRAINDB.exists():
         try:
             dem_es = dict(sqlite3.connect(ro_uri(TERRAINDB), uri=True).execute('SELECT key,value FROM meta').fetchall()).get('source_es')
         except sqlite3.Error:
             dem_es = None
-        out.append({'label': 'Elevation (USGS 3DEP' + (f'; Spain: {dem_es}' if dem_es else '') + ')',
-                    'status': 'Shaded relief and contour lines in Spain' if dem_es else 'Shaded relief. Contour lines only where this map has fine detail.' if have['detail'] else 'Shaded relief at broad zoom levels'})
+        out.append({'label': 'Elevation (' + ('USGS 3DEP' if not dem_es else f'{"Spain and Portugal" if both else "Spain"}: {dem_es}') + ')',
+                    'status': f'Shaded relief and contour lines in Spain{" and Portugal" if both else ""}' if dem_es else 'Shaded relief. Contour lines only where this map has fine detail.' if have['detail'] else 'Shaded relief at broad zoom levels'})
     if BLDGDB.exists() and spain:  # Lastbook ES: buildings.sqlite holds only OSM heights (tools/build_osm_heights.py)
         try:
             n3d = dict(sqlite3.connect(ro_uri(BLDGDB), uri=True).execute('SELECT key,value FROM meta').fetchall()).get('osm_heights')
         except sqlite3.Error:
             n3d = None
-        out.append({'label': 'Spain: building heights for the 3D view (OpenStreetMap, ODbL)', 'status': f'{int(n3d):,} buildings with a height or storey count' if n3d else 'Converting'})
+        out.append({'label': ('Spain and Portugal' if both else 'Spain') + ': building heights for the 3D view (OpenStreetMap, ODbL)', 'status': f'{int(n3d):,} buildings with a height or storey count' if n3d else 'Converting'})
     elif BLDGDB.exists():
         out.append({'label': 'Building outlines (Microsoft Global ML Building Footprints, ODbL; OpenStreetMap)', 'status': f'For {area}, shown from street level zoom'})
     if CROPDB.exists():

@@ -107,7 +107,7 @@ def _member_parts(info, top_optional=False):
 
 
 MAP_FIXED = {'map-set.json', 'derived/geo/national-status.json', 'derived/geo/socal-cells.json', 'library-data/geography/resources/atlas.sqlite',
-             'derived/geo/addresses/ES.sqlite'}      # Lastbook ES: a community's addresses (docs/REGIONS-ES.md) come with its map
+             'derived/geo/addresses/ES.sqlite', 'derived/geo/addresses/PT.sqlite'}      # Lastbook ES: a map's addresses (docs/REGIONS-ES.md) come with it
 MAP_DIRS = {'', 'derived', 'derived/geo', 'derived/geo/addresses', 'library-data', 'library-data/geography', 'library-data/geography/resources'}
 MAP_SQLITE = re.compile(r'derived/geo/[A-Za-z0-9._-]+\.sqlite')
 SQLITE_SIDES = ('-wal', '-shm', '-journal')     # SQLite's own files beside a database: they move with it, or the new one could be damaged
@@ -314,7 +314,8 @@ def stage_switch(pend, new_lib, target, model_file=None, kind=None, model_sha256
 
 
 def carry_over(old, new):
-    """What belongs to the person, not the pack, goes with them: the model file, address indexes, and the AI's on/off setting."""
+    """What belongs to the person, not the pack, goes with them: the model file, address indexes, and the AI's on/off setting.
+    Lastbook ES: not a map's addresses (MAP_FIXED) when the new library has a map without them: Portugal's would outlive its streets."""
     old, new = Path(old), Path(new)
     moved = []
     src = old / 'models'
@@ -329,8 +330,12 @@ def carry_over(old, new):
     if addresses.is_dir():
         dest_dir = new / 'derived' / 'geo' / 'addresses'
         dest_dir.mkdir(parents=True, exist_ok=True)
+        own = map_set(new)
         for source in addresses.iterdir():
             dest = dest_dir / source.name
+            rel = f'derived/geo/addresses/{source.name}'
+            if own and rel in MAP_FIXED and rel not in own['files']:
+                continue
             if source.is_file() and re.fullmatch(r'[A-Z]{2}\.(sqlite|json)', source.name) and not dest.exists():
                 os.replace(source, dest)
                 moved.append(dest)

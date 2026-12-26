@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Add Spain to the offline place finder (derived/geo/places.sqlite), keeping the rows already there.
+"""Add Spain to the offline place finder (derived/geo/places.sqlite), keeping the rows already there. And Portugal, after it.
 
   buildenv/python tools/build_places_es.py --out <data>/derived/geo/places.sqlite --geonames <sources>/geonames
         --names <sources>/build/osm-names.sqlite --addresses <data>/derived/geo/addresses/ES.sqlite
+  the same again with --country PT --addresses <data>/derived/geo/addresses/PT.sqlite
 
 Sources (see docs/REGIONS-ES.md, "Places and languages"):
 - GeoNames for Spain (export/dump/ES.zip and alternatenames/ES.zip, CC BY 4.0): towns and villages, municipalities,
@@ -12,7 +13,10 @@ Sources (see docs/REGIONS-ES.md, "Places and languages"):
   at the OSM point (where the map draws its name) with the GeoNames detail.
 - Postcode centres: the mean of each postcode's addresses in the Spanish address index (Overture, CC BY 4.0). A point
   per postcode, not a postcode area.
-The first run keeps the original file as places.sqlite.before-es and every run starts again from that copy.
+The first run keeps the original file as places.sqlite.before-es and every run for Spain starts again from that copy. A run for
+Portugal adds to the file as it is: one after each run for Spain. Its places say municipality and district, and its whole postcodes
+("1100-048", a stretch of street) come after everything else that matches; the four-digit ones, a postal town, are as Spain's.
+With Portugal's extract in --names, a place along the border goes to the country of the nearest GeoNames town, whatever extract has it.
 """
 import argparse, csv, math, re, shutil, sqlite3, sys, time
 from pathlib import Path
@@ -37,6 +41,13 @@ KINDS = {  # GeoNames feature code -> (kind shown, rank)
     'RSV': ('reservoir', 3), 'SPNG': ('spring', 3), 'LGN': ('lagoon', 3), 'BAY': ('bay', 3), 'WTRF': ('waterfall', 3),
     'PRK': ('park', 3), 'RESN': ('nature reserve', 3), 'HUT': ('mountain hut', 3), 'HUTS': ('mountain huts', 3)}
 LANGS = {'es', 'ca', 'eu', 'gl', 'ast', 'an', 'oc'}
+COUNTRY = {'ES': 'Spain', 'PT': 'Portugal'}
+# GeoNames admin1 codes for mainland Portugal: its 18 districts (GeoNames has some in English)
+PT_DISTRICTS = {'02': 'Aveiro', '03': 'Beja', '04': 'Braga', '05': 'Bragança', '06': 'Castelo Branco', '07': 'Coimbra', '08': 'Évora',
+                '09': 'Faro', '11': 'Guarda', '13': 'Leiria', '14': 'Lisboa', '16': 'Portalegre', '17': 'Porto', '18': 'Santarém',
+                '19': 'Setúbal', '20': 'Viana do Castelo', '21': 'Vila Real', '22': 'Viseu'}
+PT_KINDS = {'ADM1': ('district', 2), 'ADM2': ('municipality', 2), 'ADM3': ('parish', 3), 'PPLA2': ('town', 2)}      # the ones that differ
+PT_NAMES = {'Lisbon': 'Lisboa', 'Valenza': 'Valença', 'Marco de Canavezes': 'Marco de Canaveses'}      # GeoNames' own go as another name
 OSM_KINDS = {'city': ('city', 1), 'town': ('town', 2), 'village': ('village', 3), 'hamlet': ('hamlet', 3),
              'suburb': ('neighbourhood', 3), 'locality': ('locality', 3), 'island': ('island', 2), 'farm': ('farm', 3),
              'county': ('county', 2), 'region': ('region', 1)}
@@ -56,10 +67,12 @@ def main():
     ap.add_argument('--geonames', required=True, help='folder with dump/ES.txt and alt/ES.txt')
     ap.add_argument('--names', required=True)
     ap.add_argument('--addresses', required=True)
+    ap.add_argument('--country', default='ES', choices=sorted(COUNTRY))
     a = ap.parse_args()
     t0 = time.time()
+    cc, country, pt = a.country, COUNTRY[a.country], a.country == 'PT'
     out = Path(a.out)
-    base = out.with_name(out.name + '.before-es')
+    base = out if pt else out.with_name(out.name + '.before-es')
     if not base.exists():
         shutil.copy2(out, base)
     tmp = out.with_suffix('.building')
@@ -71,22 +84,27 @@ def main():
 
     # GeoNames: features, then admin names
     rows = []
-    with open(gdir / 'dump' / 'ES.txt', encoding='utf-8', newline='') as f:
+    with open(gdir / 'dump' / f'{cc}.txt', encoding='utf-8', newline='') as f:
         for r in csv.reader(f, delimiter='\t', quoting=csv.QUOTE_NONE):
-            if len(r) < 15 or r[7] not in KINDS or r[7] in ('PPLH', 'PPLW'):
-                continue
+            if len(r) < 15 or r[7] not in KINDS or r[7] in ('PPLH', 'PPLW') or (pt and r[10] not in PT_DISTRICTS):
+                continue      # (Portugal: the mainland only)
             rows.append({'id': r[0], 'name': r[1], 'lat': float(r[4]), 'lon': float(r[5]), 'code': r[7], 'a1': r[10],
                          'a2': r[11], 'a3': r[12], 'pop': int(r[14] or 0)})
     adm3 = {(g['a2'], g['a3']): g['name'] for g in rows if g['code'] == 'ADM3'}
+    adm2 = {g['a2']: g['name'] for g in rows if g['code'] == 'ADM2'}
 
     def where(g):
+        if pt:
+            parts = [adm2.get(g['a2'], '')] if g['code'] not in ('ADM1', 'ADM2') else []
+            parts += [PT_DISTRICTS[g['a1']] if g['code'] != 'ADM1' else '', country]
+            return ', '.join(p for i, p in enumerate(parts) if p and key(p) != key(g['name']) and key(p) not in map(key, parts[:i]))
         province, region = ES_PROVINCES.get(G2INE.get(g['a2'], ''), ('', ''))
         parts = [adm3.get((g['a2'], g['a3']), '')] if g['code'][0:3] == 'PPL' or g['code'] not in ('ADM1', 'ADM2', 'ADM3') else []
         parts += [province, ES_REGIONS.get(region, '')]
         if g['code'] == 'ADM2':
             parts = [ES_REGIONS.get(region, '')]
         if g['code'] == 'ADM1':
-            parts = ['Spain']
+            parts = [country]
         out, seen = [], set()
         for p in parts:
             if p and key(p) != key(g['name']) and key(p) not in seen:
@@ -94,30 +112,43 @@ def main():
                 out.append(p)
         return ', '.join(out)
 
+    alts = {}
+    if pt:
+        for g in rows:
+            if g['name'] in PT_NAMES:
+                alts[g['id']] = {key(g['name']): g['name']}
+                g['name'] = PT_NAMES[g['name']]
+        adm2 = {code: PT_NAMES.get(name, name) for code, name in adm2.items()}
     for g in rows:
         g['detail'] = where(g)
-        kind, rank = KINDS[g['code']]
-        if g['code'] in ('PPL', 'PPLA3', 'PPLA4', 'PPLF') and g['pop'] >= 50000:
+        kind, rank = PT_KINDS.get(g['code'], KINDS[g['code']]) if pt else KINDS[g['code']]
+        if g['code'] in ('PPL', 'PPLA3', 'PPLA4', 'PPLF', *(('PPLA2',) if pt else ())) and g['pop'] >= 50000:
             kind, rank = 'city', 1
         elif g['code'] in ('PPL', 'PPLA4', 'PPLF') and g['pop'] >= 5000:
             kind, rank = 'town', 2
         g['kind'], g['rank'] = kind, rank
-        if g['code'] == 'ADM1':  # GeoNames names some communities in English or Basque: use the address index names
+        if pt and g['code'] == 'ADM1':
+            g['name'] = PT_DISTRICTS[g['a1']]
+        elif g['code'] == 'ADM1':  # GeoNames names some communities in English or Basque: use the address index names
             province, region = ES_PROVINCES.get(G2INE.get(next((x['a2'] for x in rows if x['code'] == 'ADM2' and x['a1'] == g['a1']), ''), ''), ('', ''))
             if region:
                 g['name'] = ES_REGIONS[region]
-        if g['code'] == 'ADM2':
+        if g['code'] == 'ADM2' and not pt:
             province, region = ES_PROVINCES.get(G2INE.get(g['a2'], ''), ('', ''))
             if province:
                 g['name'] = province
     # a municipality point is dropped when its seat (a town of the same name) is already there
     seats = {(g['a2'], g['a3'], key(g['name'])) for g in rows if g['code'].startswith('PPL')}
     rows = [g for g in rows if not (g['code'] == 'ADM3' and (g['a2'], g['a3'], key(g['name'])) in seats)]
+    if pt:
+        towns = {(g['a2'], key(g['name'])) for g in rows if g['code'].startswith('PPL')}
+        rows = [g for g in rows if not (g['code'] == 'ADM2' and (g['a2'], key(g['name'])) in towns)]
     by_id = {g['id']: g for g in rows}
-    alts = {}
-    with open(gdir / 'alt' / 'ES.txt', encoding='utf-8', newline='') as f:
+    alts = {i: names for i, names in alts.items() if i in by_id}
+    langs = {'pt', 'mwl', 'es'} if pt else LANGS
+    with open(gdir / 'alt' / f'{cc}.txt', encoding='utf-8', newline='') as f:
         for r in csv.reader(f, delimiter='\t', quoting=csv.QUOTE_NONE):
-            if len(r) < 4 or r[1] not in by_id or r[2] not in LANGS or (len(r) > 7 and r[7] == '1'):
+            if len(r) < 4 or r[1] not in by_id or r[2] not in langs or (len(r) > 7 and r[7] == '1'):
                 continue
             g = by_id[r[1]]
             if g['kind'] in ('city', 'town', 'village', 'municipality', 'province', 'region', 'island', 'islands'):
@@ -125,12 +156,14 @@ def main():
     print('geonames', len(rows), 'features', sum(len(v) for v in alts.values()), 'other names', round(time.time() - t0), flush=True)
 
     # GeoNames populated places on a 0.1° grid, to merge with OSM towns and to say where a help point is
-    grid = {}
-    for g in rows:
-        if g['code'].startswith('PPL') and g['code'] not in ('PPLX', 'PPLQ'):
-            grid.setdefault((int(g['lat'] * 10), int(g['lon'] * 10)), []).append(g)
+    def on_grid(places):
+        grid = {}
+        for g in places:
+            if g['code'].startswith('PPL') and g['code'] not in ('PPLX', 'PPLQ'):
+                grid.setdefault((int(g['lat'] * 10), int(g['lon'] * 10)), []).append(g)
+        return grid
 
-    def nearby(lat, lon, reach=1):
+    def nearby(lat, lon, reach=1, grid=on_grid(rows)):
         i, j = int(lat * 10), int(lon * 10)
         for di in range(-reach, reach + 1):
             for dj in range(-reach, reach + 1):
@@ -139,7 +172,25 @@ def main():
     merged = set()
     n_osm = n_poi = 0
     src = sqlite3.connect(f'file:{a.names}?mode=ro', uri=True)
+    across = None
+    if src.execute("SELECT 1 FROM named WHERE region='portugal' LIMIT 1").fetchone():
+        with open(gdir / 'dump' / ('ES.txt' if pt else 'PT.txt'), encoding='utf-8', newline='') as f:
+            across = on_grid({'lat': float(r[4]), 'lon': float(r[5]), 'code': r[7]}
+                             for r in csv.reader(f, delimiter='\t', quoting=csv.QUOTE_NONE) if len(r) > 7 and r[7].startswith('PPL'))
+
+    def ours(region, lat, lon):
+        """Whether a place is this country's: by the nearest town along the border (its extracts overlap), else by its extract."""
+        by_extract = (region == 'portugal') == pt
+        theirs = min((km(lat, lon, g['lat'], g['lon']) for g in nearby(lat, lon, grid=across)), default=None) if across else None
+        if theirs is None:
+            return by_extract
+        own = min((km(lat, lon, g['lat'], g['lon']) for g in nearby(lat, lon)), default=None)
+        return own is not None and (own < theirs or (own == theirs and by_extract))
+
+    tail = 2 if pt else 1      # of a town's detail, for the places in it: "Faro, Portugal", "Galicia"
     for name, cls, kind, region, lat, lon, pop in src.execute('SELECT name,cls,kind,region,lat,lon,pop FROM named'):
+        if not ours(region, lat, lon):
+            continue
         if kind == 'place':
             shown, rank = OSM_KINDS.get(cls, (cls.replace('_', ' '), 3))
             if cls in ('town', 'village') and pop >= 50000:
@@ -155,14 +206,14 @@ def main():
             else:
                 town = min(nearby(lat, lon), key=lambda g: km(lat, lon, g['lat'], g['lon']), default=None)
                 detail = ', '.join(p for p in ((town['name'] if town and km(lat, lon, town['lat'], town['lon']) < 8 and key(town['name']) != k else ''),
-                                               (town['detail'].split(', ')[-1] if town else '')) if p)
-            db.execute(ins, (name, shown, detail or 'Spain', lat, lon, rank, 'OpenStreetMap'))
+                                               (', '.join(town['detail'].split(', ')[-tail:]) if town else '')) if p)
+            db.execute(ins, (name, shown, detail or country, lat, lon, rank, 'OpenStreetMap'))
             n_osm += 1
         else:
             town = min(nearby(lat, lon), key=lambda g: km(lat, lon, g['lat'], g['lon']), default=None)
             detail = ', '.join(p for p in ((town['name'] if town and km(lat, lon, town['lat'], town['lon']) < 15 else ''),
-                                           (town['detail'].split(', ')[-1] if town else '')) if p)
-            db.execute(ins, (name, cls.replace('_', ' '), detail or 'Spain', lat, lon, 4, 'OpenStreetMap'))
+                                           (', '.join(town['detail'].split(', ')[-tail:]) if town else '')) if p)
+            db.execute(ins, (name, cls.replace('_', ' '), detail or country, lat, lon, 4, 'OpenStreetMap'))
             n_poi += 1
     print('osm', n_osm, 'places', n_poi, 'points', len(merged), 'merged with GeoNames', round(time.time() - t0), flush=True)
     n_geo = 0
@@ -180,20 +231,20 @@ def main():
     n_pc = 0
     adb = sqlite3.connect(f'file:{a.addresses}?mode=ro', uri=True)
     for zip_code, city, state, lat, lon, n in adb.execute('SELECT zip,city,state,lat,lon,n FROM postcode'):
-        db.execute(ins, (zip_code, 'postcode', ', '.join(p for p in (city, ES_REGIONS.get(state, '')) if p), lat, lon, 2,
-                         'Overture Maps addresses'))
+        db.execute(ins, (zip_code, 'postcode', ', '.join(p for p in (city, ES_REGIONS.get(state, '')) if p), lat, lon,
+                         5 if '-' in zip_code else 2, 'Overture Maps addresses'))
         n_pc += 1
     total = n_osm + n_poi + n_geo + n_pc
     print('geonames rows', n_geo, 'postcodes', n_pc, 'rebuilding index', round(time.time() - t0), flush=True)
     db.execute("INSERT INTO place_fts(place_fts) VALUES ('rebuild')")
-    db.executemany('INSERT OR REPLACE INTO meta VALUES (?,?)', [
+    db.executemany('INSERT OR REPLACE INTO meta VALUES (?,?)', [('portugal', str(total)), ('built_pt', time.strftime('%Y-%m-%dT%H:%M:%S'))] if pt else [
         ('spain', str(total)), ('built', time.strftime('%Y-%m-%dT%H:%M:%S')),
         ('source_es', 'GeoNames (CC BY 4.0); OpenStreetMap contributors (ODbL); postcode centres from Overture Maps '
                       'addresses (scne.es, CC BY 4.0)')])
     db.commit()
     db.close()
     tmp.replace(out)
-    print('done', total, 'Spanish places', round(time.time() - t0), 's', flush=True)
+    print('done', total, 'places in', country, round(time.time() - t0), 's', flush=True)
 
 
 if __name__ == '__main__':

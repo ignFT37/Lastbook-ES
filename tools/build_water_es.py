@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reservoirs, lakes, ponds and dams of Spain for the map's water layers, added to derived/geo/water.sqlite.
+"""Reservoirs, lakes, ponds and dams of Spain, and of Portugal, for the map's water layers, added to derived/geo/water.sqlite.
 
   buildenv/python tools/build_water_es.py --data <data folder> --gpkg-dir <sources>/osm [--miteco <sources>/miteco]
 
@@ -15,7 +15,8 @@ ones first, so it can be run again. The first run keeps the original file as wat
   The inventory's egis_presa_geoetrs89.zip (Nov 2026) is in ETRS89 / UTM zone 30N, extended to the Canaries, despite its
   name, and in UTF-8: both are read from its .prj and .cpg. Only dams that stand: not projects, abandoned projects or dams
   under another reservoir; one with no phase given only where OpenStreetMap also has a dam.
-Each row also says the community and the nearest town (from places.sqlite).
+Each row also says the community, or Portugal, and the nearest town (from places.sqlite: so it is built first, with both countries when
+--gpkg-dir has Portugal's extract. Without Portugal's places, what is across the border is left out).
 """
 import argparse, json, math, re, shutil, sqlite3, sys, time, zipfile
 from pathlib import Path
@@ -24,8 +25,8 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 from tools.build_map_es import REGIONS, gpkg_parts  # noqa: E402
 
-RIVER = re.compile(r'^(r[ií]o|riu|rio|arroyo|regato|canal|acequia|r[ií]a|barranco|rambla|riera|ibaia|erreka|rego)\b', re.I)
-LAKE_WORDS = re.compile(r'(lag[oua]|laguna|estany|ib[oó]n|lagoa|charca|balsa|pantano|embalse|estanque|alberca|bassa)', re.I)
+RIVER = re.compile(r'^(r[ií]o|riu|rio|arroyo|regato|canal|acequia|r[ií]a|barranco|rambla|riera|ibaia|erreka|rego|ribeir[ao]|vala|esteiro|levada)\b', re.I)
+LAKE_WORDS = re.compile(r'(lag[oua]|laguna|estany|ib[oó]n|lagoa|charca|balsa|pantano|embalse|estanque|alberca|bassa|albufeira|barragem|represa|a[cç]ude|charco)', re.I)
 
 
 def ring_area_centroid(flat):
@@ -73,7 +74,7 @@ def pin(flat):
 
 
 def towns(places):
-    """Nearest Spanish town (name, community) on a 0.1° grid, from the place finder; ('', '') when none is near."""
+    """Nearest town (name, community or Portugal) on a 0.1° grid, from the place finder; ('', '') when none is near."""
     from engine.address_search import ES_REGIONS
     communities = set(ES_REGIONS.values())
     grid = {}
@@ -81,7 +82,7 @@ def towns(places):
     for name, lat, lon, detail in db.execute("SELECT name,lat,lon,detail FROM place WHERE kind IN ('city','town','village','municipality') "
                                              "AND lon > -20 AND lon < 5 AND lat > 27 AND lat < 44.5"):
         region = next((p for p in reversed((detail or '').split(', ')) if p in communities), '')
-        if region:  # Spanish places only: the border extracts also hold Portugal, France and Andorra
+        if region:  # the map's own places only: the border extracts also hold France, Andorra and, on Spain's map, Portugal
             grid.setdefault((int(lat * 10), int(lon * 10)), []).append((name, region, lat, lon))
 
     def near(lat, lon):
@@ -231,7 +232,7 @@ def main():
                 continue
             town, community = near(lat, lon)
             if not town:
-                continue  # no Spanish town around: across the border (Alqueva is in Portugal)
+                continue  # no town of the map's around: across the border (or Madeira and the Azores, in Portugal's extract)
             detail = {'area_ha': round(ha, 1) if ha < 100 else round(ha), 'region': community, 'near': town}
             rows.append((f'osm:w{oid}', kind, name, lat, lon, detail, 'OpenStreetMap'))
         for table in ('gis_osm_traffic_free', 'gis_osm_traffic_a_free'):

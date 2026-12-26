@@ -1345,25 +1345,25 @@ class Maps(Base):
 
 
 class MapInParts(Base):
-    """Lastbook ES: the map of all of Spain is one zip over GitHub's 2 GiB a file, so it is published cut into parts."""
+    """Lastbook ES: the maps of all of Spain and of Spain and Portugal are zips over GitHub's 2 GiB a file, so they are published cut into parts."""
 
-    def in_parts(self, n=3):
-        """(manifest offering the map ES in n parts, its files, the parts' names). The same bytes as one zip, cut anywhere."""
-        zpath = self.tmp / 'Lastbook-Map-ES.zip'
-        files = make_map(zpath, 'ES')
+    def in_parts(self, n=3, code='ES', title='Toda España', kind='country', extra=None):
+        """(manifest offering the map in n parts, its files, the parts' names). The same bytes as one zip, cut anywhere."""
+        zpath = self.tmp / f'Lastbook-Map-{code}.zip'
+        files = make_map(zpath, code, extra=extra)
         data = zpath.read_bytes()
         zpath.unlink()
         each = -(-len(data) // n)
         parts = []
         for i in range(n):
-            name, piece = f'Lastbook-Map-ES.zip.{i + 1:03d}', data[i * each:(i + 1) * each]
+            name, piece = f'Lastbook-Map-{code}.zip.{i + 1:03d}', data[i * each:(i + 1) * each]
             self.files.data[name] = piece
             parts.append({'name': name, 'url': f'{self.base}/{name}', 'size': len(piece), 'sha256': sha(piece), 'kind': 'part'})
         m = self.manifest().current
-        raw = {**m, 'maps': [{'id': 'ES', 'title': 'Toda España', 'kind': 'country', 'includes': 'x', 'available': True,
+        raw = {**m, 'maps': [{'id': code, 'title': title, 'kind': kind, 'includes': 'x', 'available': True,
                               'installed_bytes': sum(map(len, files.values())), 'files': parts}]}
         v = manifest.validate(raw, ALLOWED)
-        self.assertEqual([x['id'] for x in v['maps']], ['ES'])
+        self.assertEqual([(x['id'], x['kind']) for x in v['maps']], [(code, kind)])
         return manifest.Manifest(bundled=v, remote=None, allowed=ALLOWED, context=self.ctx), files, [x['name'] for x in parts]
 
     def library(self):
@@ -1390,6 +1390,26 @@ class MapInParts(Base):
         self.assertEqual(install.map_name(lib), 'ES')
         for k, v in files.items():
             self.assertEqual((lib / k).read_bytes(), v, k)
+
+    def test_the_map_of_spain_and_portugal_brings_both_countries_addresses_and_takes_them_away(self):
+        """ES-PT over an installed map, with its two address indexes; then a map of one region, which leaves neither behind."""
+        both = {'derived/geo/addresses/ES.sqlite': b'spain', 'derived/geo/addresses/PT.sqlite': b'portugal'}
+        mf, files, _ = self.in_parts(4, 'ES-PT', 'España y Portugal', 'countries', both)
+        self.assertLessEqual(set(both), set(files))
+        s = self.setup('manage', current=self.library(), manifest=mf)
+        s.start(None, False, map_id='ES-PT')
+        self.assertEqual(self.wait(s)['state'], 'done')
+        lib, note = api.startup(self.settings)
+        self.assertNotIn('error', note)
+        self.assertEqual(install.map_name(lib), 'ES-PT')
+        self.assertEqual({k: (lib / k).read_bytes() for k in both}, both)
+        zpath, new = self.tmp / 'Lastbook-Map-ES-RI.zip', self.tmp / 'unpacked'
+        make_map(zpath, 'ES-RI')
+        with zipfile.ZipFile(zpath) as z:
+            z.extractall(new)
+        install.swap_map(lib, new / 'LastbookData', self.tmp / 'map-old')
+        self.assertEqual(install.map_name(lib), 'ES-RI')
+        self.assertEqual(list((lib / 'derived/geo/addresses').iterdir()), [])
 
     def test_parts_already_here_are_used_and_the_rest_resumes(self):
         """A part in the app's own folder is not downloaded, nor deleted afterwards; one cut mid-file carries on from there."""
@@ -1500,17 +1520,18 @@ class MapInParts(Base):
                                                       entry('E', 'zst'), entry('F', 'part', 'part', names='xx'), entry('G', 'zip', 'zip')]}, ALLOWED)
         self.assertEqual([x['id'] for x in v['maps']], ['A', 'B', 'G'])
 
-    def test_the_ai_is_suggested_only_with_room_for_all_of_spain(self):
-        """The first run has the map of all of Spain chosen already, so what it takes counts before the AI is suggested."""
-        mf, _, _ = self.in_parts()
+    def test_the_ai_is_suggested_only_with_room_for_spain_and_portugal(self):
+        """The first run has the map of Spain and Portugal chosen already, so what it takes counts before the AI is suggested."""
+        mf, _, _ = self.in_parts(4, 'ES-PT', 'España y Portugal', 'countries')
         big = {**mf.current, 'maps': [{**mf.current['maps'][0], 'installed_bytes': 50 * 10 ** 9}]}
         hw = {'ram_bytes': 64 * 2 ** 30, 'gpus': [], 'unified_memory': True, 'ai': {'fits': True, 'why': ''},
               'disks': [{'path': str(self.parent), 'free_bytes': 40 * 10 ** 9, 'total_bytes': 10 ** 12}]}
         with mock.patch.object(hardware, 'disk_of', lambda p: (40 * 10 ** 9, 10 ** 12)):
             r = self.setup(manifest=manifest.Manifest(bundled=big, remote=None)).recommend(hw)
             self.assertEqual((r['pack'], r['ai']), ('small', False))
-            r = self.setup(manifest=manifest.Manifest(bundled={**big, 'maps': []}, remote=None)).recommend(hw)
-            self.assertEqual((r['pack'], r['ai']), ('small', True))
+            for maps in ([], [{**big['maps'][0], 'id': 'ES', 'kind': 'country'}]):      # all of Spain is an option, not the one chosen
+                r = self.setup(manifest=manifest.Manifest(bundled={**big, 'maps': maps}, remote=None)).recommend(hw)
+                self.assertEqual((r['pack'], r['ai']), ('small', True))
 
 
 class ReleaseManifest(unittest.TestCase):
@@ -1530,18 +1551,20 @@ class ReleaseManifest(unittest.TestCase):
             {'name': 'a.zip', 'url': 'https://downloads.lastbook.org/a.zip', 'size': 1, 'sha256': '0' * 64}]}]}), encoding='utf-8')
         regions = folder('old', 'ES-RI', 'community', ('ri.zip', 'zip'))
         spain = folder('new', 'ES', 'country', ('es.zip.001', 'part'), ('es.zip.002', 'part'))
+        iberia = folder('newer', 'ES-PT', 'countries', ('es-pt.zip.001', 'part'), ('es-pt.zip.002', 'part'))
 
         def build(*maps):
             return subprocess.run([sys.executable, '-B', str(ROOT / 'packaging' / 'release_manifest.py'), '--packs', str(tmp / 'packs.json'), '--out', str(tmp / 'app.json'),
                                    '--publish-out', str(tmp / 'public.json'), *maps], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
-        r = build('--maps-from', spain, '--maps-base', f'{rel}/v1.1.0', '--maps-from', regions, '--maps-base', f'{rel}/v1.0.1/')
+        r = build('--maps-from', spain, '--maps-base', f'{rel}/v1.1.0', '--maps-from', regions, '--maps-base', f'{rel}/v1.0.1/', '--maps-from', iberia, '--maps-base', f'{rel}/v1.2.0')
         self.assertEqual(r.returncode, 0, r.stderr)
         carried, public = (json.loads((tmp / n).read_text(encoding='utf-8')) for n in ('app.json', 'public.json'))
         self.assertEqual({x['id']: [f['url'] for f in x['files']] for x in carried['maps']},
-                         {'ES': [f'{rel}/v1.1.0/es.zip.001', f'{rel}/v1.1.0/es.zip.002'], 'ES-RI': [f'{rel}/v1.0.1/ri.zip']})
+                         {'ES': [f'{rel}/v1.1.0/es.zip.001', f'{rel}/v1.1.0/es.zip.002'], 'ES-RI': [f'{rel}/v1.0.1/ri.zip'],
+                          'ES-PT': [f'{rel}/v1.2.0/es-pt.zip.001', f'{rel}/v1.2.0/es-pt.zip.002']})
         self.assertEqual([x['id'] for x in public['maps']], ['ES-RI'])      # 1.0.1 and 1.0.2 read it: a map in parts would fail there
         self.assertEqual({k: v for k, v in public.items() if k != 'maps'}, {k: v for k, v in carried.items() if k != 'maps'})
-        self.assertEqual([x['id'] for x in manifest.merge(manifest.validate(carried), manifest.validate(public))['maps']], ['ES-RI', 'ES'])
+        self.assertEqual([x['id'] for x in manifest.merge(manifest.validate(carried), manifest.validate(public))['maps']], ['ES-RI', 'ES', 'ES-PT'])
         for maps in (('--maps-from', spain), ('--maps-from', spain, '--maps-base', rel, '--maps-from', spain, '--maps-base', rel),
                      ('--maps-from', folder('bad', 'ES', 'country', ('es.zip.001', 'part')), '--maps-base', rel)):
             self.assertNotEqual(build(*maps).returncode, 0, maps)
@@ -1713,6 +1736,22 @@ class AddressIndexes(Maps):
         install.carry_over(old, new)
         self.assertEqual((new / 'derived/geo/addresses/CA.sqlite').read_bytes(), b'address index')
         self.assertFalse(source.exists())
+
+    def test_addresses_of_a_map_stay_with_it(self):
+        """Lastbook ES: Portugal's addresses came with the map of Spain and Portugal. A library with Spain's map alone does not take them,
+        and one that lists them gets them back (a switch undone)."""
+        old, new = self.tmp / 'old', self.tmp / 'new'
+        for lib, name, countries in ((old, 'ES-PT', ('ES', 'PT')), (new, 'ES', ('ES',))):
+            (lib / 'derived/geo/addresses').mkdir(parents=True)
+            for c in countries:
+                (lib / f'derived/geo/addresses/{c}.sqlite').write_bytes(name.encode())
+            (lib / 'map-set.json').write_text(json.dumps({'name': name, 'files': {f'derived/geo/addresses/{c}.sqlite': len(name) for c in countries}}), encoding='utf-8')
+        install.carry_over(old, new)
+        self.assertEqual([p.name for p in (new / 'derived/geo/addresses').iterdir()], ['ES.sqlite'])
+        self.assertTrue((old / 'derived/geo/addresses/PT.sqlite').is_file())
+        os.replace(old / 'derived/geo/addresses/PT.sqlite', new / 'derived/geo/addresses/PT.sqlite')
+        install.carry_over(new, old)
+        self.assertEqual((old / 'derived/geo/addresses/PT.sqlite').read_bytes(), b'ES-PT')
 
     def test_unavailable_address_index_does_not_block_map(self):
         mf, _ = self.address_manifest()

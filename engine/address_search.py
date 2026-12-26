@@ -3,6 +3,7 @@ import math
 import re
 import sqlite3
 import unicodedata
+from contextlib import closing
 from pathlib import Path
 
 from engine.paths import ro_uri
@@ -140,7 +141,9 @@ ES_REGIONS = {
     'AN': 'Andalucía', 'AR': 'Aragón', 'AS': 'Asturias', 'IB': 'Illes Balears', 'CN': 'Canarias', 'CB': 'Cantabria',
     'CL': 'Castilla y León', 'CM': 'Castilla-La Mancha', 'CT': 'Cataluña', 'VC': 'Comunitat Valenciana',
     'EX': 'Extremadura', 'GA': 'Galicia', 'MD': 'Comunidad de Madrid', 'MC': 'Región de Murcia', 'NC': 'Navarra',
-    'PV': 'País Vasco', 'RI': 'La Rioja', 'CE': 'Ceuta', 'ML': 'Melilla'}
+    'PV': 'País Vasco', 'RI': 'La Rioja', 'CE': 'Ceuta', 'ML': 'Melilla',
+    'PT': 'Portugal'}       # the map of Spain and Portugal: one more "community" for whatever says where a place is
+PT_POSTCODE = re.compile(r'[1-9]\d{3}\s*-\s*\d{3}')
 ROMAN = re.compile(r'M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})')
 
 
@@ -170,7 +173,9 @@ def es_street(text):
 
 
 def es_region(postcode):
-    """(province, community code) from a five-digit postcode, or ('', '')."""
+    """(province, community code) from a five-digit postcode; ('', 'PT') from a Portuguese one ("1100-048"); or ('', '')."""
+    if PT_POSTCODE.fullmatch(str(postcode or '')):
+        return '', 'PT'
     return ES_PROVINCES.get(str(postcode or '')[:2], ('', ''))
 
 
@@ -191,99 +196,268 @@ def es_display_street(street):
     return ' '.join(out)
 
 
-def _es_parts(query):
-    """(number, letter, street, postcode, town words) for a Spanish-style address, or None.
+# --------------------------------------------------------------- Portugal ----
+# "Rua de Santa Catarina 112, 4000-442 Porto": type, name, number, postcode (four digits and three) and town. Overture's Portuguese rows
+# (INE, the statistics office) are capitals with the post office's abbreviations and few articles: "TV CARVALHO", "R DR JOSÉ FALCÃO".
+# Both sides go through pt_street(), which tools/build_addresses_pt.py also uses, so "Travessa do Carvalho" and "TV CARVALHO" meet on
+# 'carvalho'. es_street() and its tables stay as they are: the keys of the Spanish index were made with them.
+PT_TYPES = {word: kind for kind, words in {
+    'rua': 'rua r', 'avenida': 'avenida av avd avda aven', 'travessa': 'travessa tv trav trv tr', 'praceta': 'praceta pct pcta',
+    'estrada': 'estrada estr est', 'largo': 'largo lg lgo', 'praca': 'praca pc pca', 'urbanizacao': 'urbanizacao urb', 'bairro': 'bairro br',
+    'beco': 'beco bc', 'calcada': 'calcada cc calc', 'caminho': 'caminho cam', 'alameda': 'alameda al', 'quinta': 'quinta qta',
+    'sitio': 'sitio sit', 'monte': 'monte mte', 'casal': 'casal csl', 'lugar': 'lugar lug', 'loteamento': 'loteamento loteam',
+    'aldeamento': 'aldeamento aldt', 'azinhaga': 'azinhaga az', 'viela': 'viela vla', 'patio': 'patio pto pateo', 'impasse': 'impasse imp',
+    'ladeira': 'ladeira lad', 'campo': 'campo cpo', 'vila': 'vila vl', 'zona': 'zona zn', 'herdade': 'herdade hrd', 'escadas': 'escadas esc',
+    'escadinhas': 'escadinhas escnh', 'rampa': 'rampa ramp', 'vereda': 'vereda vr', 'quelha': 'quelha qlha', 'rotunda': 'rotunda rot',
+    'parque': 'parque pq', 'jardim': 'jardim jrd', 'fonte': 'fonte fte', 'ponte': 'ponte pte', 'terreiro': 'terreiro terr',
+    'calcadinha': 'calcadinha ccnh', 'circular': 'circular crc', 'variante': 'variante var', 'arruamento': 'arruamento arrm',
+    'cruzamento': 'cruzamento crzt', 'prolongamento': 'prolongamento prolng', 'gaveto': 'gaveto gav', 'ramal': 'ramal ram',
+    'passeio': 'passeio', 'ruela': 'ruela', 'via': 'via', 'rossio': 'rossio', 'cais': 'cais', 'canada': 'canada',
+}.items() for word in words.split()}
+PT_NAMES = {      # the whole word for what the data shortens, as it is shown
+    'rua': 'Rua', 'praca': 'Praça', 'urbanizacao': 'Urbanização', 'calcada': 'Calçada', 'sitio': 'Sítio', 'patio': 'Pátio',
+    'calcadinha': 'Calçadinha'}
+PT_ROADS = {'en': 'estrada nacional', 'em': 'estrada municipal', 'er': 'estrada regional', 'cm': 'caminho municipal'}      # "EN 125"
+PT_STOP = set('de da do das dos d dom dona e a o as os em no na nos nas ao aos nossa nsa'.split())
+PT_ABBR = {'sto': 's', 'sta': 's', 'st': 's', 'santo': 's', 'santa': 's', 'sao': 's', 'sra': 'senhora', 'sr': 'senhor', 'srs': 'senhores',
+           'inf': 'infante', 'visc': 'visconde', 'mq': 'marques', 'dq': 'duque', 'qta': 'quinta', 'pq': 'parque', 'br': 'bairro',
+           'urb': 'urbanizacao', 'csl': 'casal', 'mte': 'monte'}
+# Titles come and go ("Rua Dr. José Falcão", "Rua José Falcão"), so they are no part of the key; the word shown for each abbreviation
+PT_TITLES = {'dr': 'Doutor', 'doutor': '', 'dra': 'Doutora', 'doutora': '', 'prof': 'Professor', 'professor': '', 'professora': '',
+             'eng': 'Engenheiro', 'engenheiro': '', 'arq': 'Arquiteto', 'arquiteto': '', 'arquitecto': '', 'gen': 'General', 'general': '',
+             'alm': 'Almirante', 'almirante': '', 'cor': 'Coronel', 'coronel': '', 'cmdt': 'Comandante', 'cmte': 'Comandante',
+             'comandante': '', 'cap': 'Capitão', 'capitao': '', 'ten': 'Tenente', 'tenente': '', 'maj': 'Major', 'major': '',
+             'mal': 'Marechal', 'marechal': '', 'brig': 'Brigadeiro', 'brigadeiro': '', 'sarg': 'Sargento', 'sargento': '',
+             'alf': 'Alferes', 'alferes': '', 'cons': 'Conselheiro', 'conselheiro': '', 'comend': 'Comendador', 'comendador': '',
+             'emb': 'Embaixador', 'embaixador': '', 'presid': 'Presidente', 'pres': 'Presidente', 'presidente': '', 'pe': 'Padre',
+             'padre': '', 'fr': 'Frei', 'frei': '', 'conego': '', 'monsenhor': '', 'mons': 'Monsenhor'}
+PT_NUMBERS = {word: str(number) for number, words in enumerate((
+    '', 'primeiro primeira um', 'dois duas segundo segunda', 'tres terceiro terceira', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove',
+    'dez', 'onze', 'doze', 'treze', 'catorze quatorze', 'quinze', 'dezasseis', 'dezassete', 'dezoito', 'dezanove', 'vinte'), 0)
+    for word in words.split()}
+PT_NUMBERS['trinta'] = '30'
+PT_MONTHS = 'janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro'.split()
+MONTHS = {*PT_MONTHS, *'enero febrero marzo mayo junio julio septiembre setiembre octubre noviembre diciembre'.split()}
+PT_FLOOR = ES_FLOOR | set('andar esq esquerdo esquerda dto drt direito direita fte frt ft frente rc rch res chao cave cv subcave loja lj sala '
+                          'fraccao fracao letra tras traseiras edificio ed entrada ent porta hab habitacao lote lt'.split())
+PT_TOWNS = {'oporto': 'porto', 'lisbon': 'lisboa', 'braganza': 'braganca'}      # as they are called in Spanish and English
 
-    "Calle de Alcalá 45, 28014 Madrid", "C/ Alcalá, 45, 3º izq.", "Avda. Diagonal 640 Barcelona", "Rúa Nova s/n" and
-    "45 Calle Alcalá, Madrid" all parse; floor and door after the number are dropped."""
-    text = re.sub(r'(?i)\bc\s*/', ' calle ', query)
+
+def pt_sound(word):
+    """One spelling for the names that have several: Baptista and Batista, Queiroz and Queirós, Garrett and Garret, Actor and Ator."""
+    word = word.replace('ph', 'f').replace('th', 't').replace('chr', 'cr').replace('ct', 't').replace('pt', 't').replace('y', 'i')
+    return re.sub(r'(.)\1+', r'\1', word.replace('z', 's')) if not word.isdigit() and not ROMAN.fullmatch(word.upper()) else word
+
+
+def pt_words(text):
+    """The words of a Portuguese name, folded: "Rua 1.º de Maio" -> rua 1 de maio; "R 05-OUT", as a spreadsheet left it -> r 5 outubro."""
+    text = es_fold(re.sub(r'(\d)\s*\.?\s*[ºª°]', r'\1 ', str(text)))
+    text = re.sub(r'\b0?(\d{1,2})-(%s)\b' % '|'.join(month[:3] for month in PT_MONTHS),
+                  lambda m: m[1] + ' ' + next(month for month in PT_MONTHS if month.startswith(m[2])), text)
+    return re.sub(r'\b(en|em|er|cm|n)(\d)', r'\1 \2', re.sub(r'[^a-z0-9]+', ' ', text)).split()
+
+
+def pt_street(text):
+    """(type, key) for a street name: ('travessa', 'carvalho') for "Travessa do Carvalho", "Tv. Carvalho" and "TV CARVALHO"."""
+    words = pt_words(text)
+    if len(words) > 1 and (words[0] in PT_ROADS or (words[0] == 'n' and words[1].isdigit())):      # "EN 125", "N125"
+        words = PT_ROADS.get(words[0], PT_ROADS['en']).split() + words[1:]
+    for i, word in enumerate(words[:-1]):      # "N S da Conceição": Nossa Senhora
+        if word == 'n' and words[i + 1] in ('s', 'sra', 'senhora'):
+            words[i:i + 2] = ['nossa', 'senhora']
+    for stop in (PT_STOP, {'de', 'da', 'do', 'das', 'dos'}, ()):      # "Rua A" and "Rua do Ó" are called by that letter
+        kept = [word for word in words if word not in stop]
+        if len(kept) > 1 or (kept and kept[0] not in PT_TYPES):
+            words = kept
+            break
+    kind = ''
+    if len(words) > 1 and words[0] in PT_TYPES:
+        kind, words = PT_TYPES[words[0]], words[1:]
+    words = [word for word in words if word not in PT_TITLES] or words
+    out = []
+    for word in words:
+        word = PT_NUMBERS.get(word, PT_ABBR.get(word, word))
+        if out and word.isdigit() and int(word) < 10 and out[-1] in ('20', '30'):      # "Vinte e Cinco de Abril"
+            word = str(int(out.pop()) + int(word))
+        out.append(pt_sound(word))
+    return kind, ' '.join(out)
+
+
+# ------------------------------------------------------- Spain and Portugal ----
+HOUSE = re.compile(r'\d{1,4}[a-z]?')
+WORD = re.compile(r'[a-z]+')
+ROAD = re.compile(r'(en|em|er|cm|ic|ip|n|(estrada|estr|carretera|ctra|caminho|camino) (nacional|municipal|regional))')      # the number after it is its own
+TOWN_SKIP = {'ES': ES_FLOOR | ES_COUNTRY | ES_STOP | {'esq', 'esquerra', 'dreta', 'esquerda', 'dereita', 'andar', 'dto', 'fte', 'rc'},
+             'PT': PT_FLOOR | PT_STOP | {'portugal'}}
+
+
+def _es_parts(query):
+    """(number, letter, street, postcode, town words) for an address written as in Spain or Portugal, or None.
+
+    "Calle de Alcalá 45, 28014 Madrid", "C/ Alcalá, 45, 3º izq.", "Avda. Diagonal 640 Barcelona", "Rúa Nova s/n", "45 Calle Alcalá,
+    Madrid" and "Rua de Santa Catarina, 112 2.º Dto, 4000-442 Porto" all parse. The date of "Rua 5 de Outubro de 1910 24" and the number of
+    "Rua 22, 180", "EN 125, 40" and "Carretera CV-734 6" are in the name. A lot ("Rua X, Lote 5") is the number "LT 5". The floor and
+    door are among the town words, for each country to leave out its own (TOWN_SKIP)."""
+    text = re.sub(r'(\d)\s*\.?\s*[ºª°]', r'\1 ', query)  # "1.º de Maio", "3º izq."
+    text = re.sub(r'(?i)\bc\s*/', ' calle ', text)
     text = re.sub(r'(?i)\bs\s*/\s*n\b', ' sn ', text)
+    text = re.sub(r'(?i)\br\s*/\s*c\b', ' rc ', text)
     text = re.sub(r'(?i)\bn(?:[.\s]*[º°o])?[.\s]*(?=\d)', ' ', text)  # "nº 45", "n.º 45"
-    tokens = re.findall(r'\d+[a-z]?|[a-z]+|,', es_fold(text))
-    index = None
+    tokens = re.findall(PT_POSTCODE.pattern + r'(?!\d)|\b[a-z]{1,3}-\d+|\d+[a-z]?|[a-z]+|,', es_fold(text))
+
+    def in_name(i):
+        after = [t for t in tokens[i + 1:i + 3] if t not in ('de', 'do', 'del')]
+        if (after and after[0] in MONTHS) or (i and (ROAD.fullmatch(tokens[i - 1]) or ROAD.fullmatch(' '.join(tokens[max(0, i - 2):i])))):
+            return True
+        if not i or not any(HOUSE.fullmatch(t) for t in tokens[i + 1:]):
+            return False
+        year = i > 1 and tokens[i - 1] in ('de', 'del') and tokens[i - 2] in MONTHS
+        types = all(t in ES_TYPES or t in PT_TYPES for t in tokens[:i])
+        return year or (types and (i == 1 or ES_TYPES.get(tokens[i - 1]) in ('poligono', 'diseminado')))
+
+    index, lot = None, False
     for i, token in enumerate(tokens):
-        if re.fullmatch(r'\d{1,4}[a-z]?', token) or token == 'sn':
-            if i == 0 and len(tokens) > 1 and re.fullmatch(r'[a-z]+', tokens[1]):
-                index = i
-                break
-            if any(re.fullmatch(r'[a-z]+', t) and t != 'sn' for t in tokens[:i]):
-                index = i
-                break
+        lot = token in ('lote', 'lt') and i > 0 and i + 1 < len(tokens) and bool(HOUSE.fullmatch(tokens[i + 1]))
+        if not lot and (not (HOUSE.fullmatch(token) or token == 'sn') or in_name(i)):
+            continue
+        if i == 0 and len(tokens) > 1 and WORD.fullmatch(tokens[1]):
+            index = i
+            break
+        if any(WORD.fullmatch(t) and t != 'sn' for t in tokens[:i]):
+            index = i
+            break
     if index is None:
         return None
     if index == 0:  # "45 Calle Alcalá, Madrid": the street runs to the first comma or postcode
         rest = tokens[1:]
-        end = next((k for k, t in enumerate(rest) if t == ',' or re.fullmatch(r'\d{5}', t)), len(rest))
+        end = next((k for k, t in enumerate(rest) if t == ',' or re.fullmatch(r'\d{5}', t) or PT_POSTCODE.fullmatch(t)), len(rest))
         street, after = rest[:end], rest[end:]
     else:
-        street, after = tokens[:index], tokens[index + 1:]
-    street = [t for t in street if re.fullmatch(r'[a-z]+|\d+[a-z]?', t)]
-    match = re.fullmatch(r'(\d{1,4})([a-z]?)', tokens[index])
-    number, letter = (match[1], match[2]) if match else ('S-N', '')
+        street, after = tokens[:index], tokens[index + 1 + lot:]
+    street = [t for t in street if re.fullmatch(r'[a-z]+(-\d+)?|\d+[a-z]?', t)]
+    match = re.fullmatch(r'(\d{1,4})([a-z]?)', tokens[index + lot])
+    number, letter = (match[1].lstrip('0') or '0', match[2]) if match else ('S-N', '')
     if not letter and after and re.fullmatch(r'[a-h]', after[0]):
         letter, after = after[0], after[1:]
-    postcode = next((t for t in after if re.fullmatch(r'(0[1-9]|[1-4]\d|5[0-2])\d{3}', t)), '')
-    town = [t for t in after if t != ',' and t != postcode and t not in ES_FLOOR and t not in ES_COUNTRY
-            and t not in ES_STOP and len(t) > 1 and not re.fullmatch(r'\d+[a-z]?', t)]
-    if not any(re.fullmatch(r'[a-z]+', t) for t in street):
+    postcode = next((t for t in after if re.fullmatch(r'(0[1-9]|[1-4]\d|5[0-2])\d{3}', t) or PT_POSTCODE.fullmatch(t)), '')
+    if not postcode:  # "1100 048", or the four digits alone, for the whole postal town
+        k = next((k for k, t in enumerate(after) if re.fullmatch(r'[1-9]\d{3}', t)), None)
+        if k is not None:
+            postcode = after[k] + ('-' + after[k + 1] if k + 1 < len(after) and re.fullmatch(r'\d{3}', after[k + 1]) else '')
+    town = [t for t in after if WORD.fullmatch(t) and len(t) > 1]
+    if not any(WORD.match(t) for t in street):
         return None
-    return number, letter.upper(), ' '.join(street), postcode, town
+    return ('LT ' if lot else '') + number, letter.upper(), ' '.join(street), re.sub(r'\s', '', postcode), town
 
 
 def is_es_address_query(query):
     return _es_parts(query) is not None
 
 
+def is_postcode_query(query):
+    """A postcode of Spain or Portugal, alone or with its town ("28014 Madrid", "1100-048 Lisboa"): a place, not a house number."""
+    return bool(re.match(r'\s*((0[1-9]|[1-4]\d|5[0-2])\d{3}|[1-9]\d{3}\s*-\s*\d{3})(\s*,?\s*[^\W\d]|\s*$)', query))
+
+
+def _closest(rows, rank, number):
+    """[(rank, row)] of up to two rows, the numbers closest to this one among the rows of a street in the place asked for."""
+    near = {}
+    for row in rows:
+        if row[0].isdigit() and abs(int(row[0]) - number) <= 40:
+            order = rank(row)
+            if order[0] < 2:
+                key = (abs(int(row[0]) - number), (int(row[0]) - number) % 2)      # the same side of the street first
+                if key not in near or order < near[key][0]:
+                    near[key] = (order, row)
+    return [near[key] for key in sorted(near)[:2]]
+
+
+def _pt_titles(words):
+    return {es_fold(PT_TITLES[word] or word) for word in words if word in PT_TITLES}
+
+
 def find_es_addresses(query, geo_directory, limit=8, near=None):
-    """Exact house numbers from the Spanish index (addresses/ES.sqlite, tools/build_addresses_es.py), never a guess."""
+    """Exact house numbers from the Spanish and the Portuguese index (addresses/ES.sqlite, from tools/build_addresses_es.py, and
+    PT.sqlite, from tools/build_addresses_pt.py), never a guess. The Portuguese one lacks many numbers: for one it does not have, the two
+    closest in that street of that town, and the result says so."""
     parts = _es_parts(query)
-    paths = sorted((Path(geo_directory) / 'addresses').glob('ES*.sqlite'))
-    if not parts or not paths:
+    if not parts:
         return []
     number, letter, street, postcode, town = parts
-    kind, key = es_street(street)
-    if not key:
-        return []
-    rows = []
-    for path in paths:
+    in_portugal = '-' in postcode
+    found, closest = [], []      # (rank, country, row); the rows that are not the number asked for
+    for path in sorted((Path(geo_directory) / 'addresses').glob('*.sqlite')):
+        country = path.stem[:2].upper()
+        if country not in TOWN_SKIP or (len(postcode) > 4 and in_portugal != (country == 'PT')):
+            continue
+        portugal = country == 'PT'
+        kind, key = (pt_street if portugal else es_street)(street)
+        if not key:
+            continue
+        places = [PT_TOWNS.get(t, t) if portugal else t for t in town if t not in TOWN_SKIP[country]]
+        titles = _pt_titles(pt_words(street)) if portugal else ()
+
+        def rank(row):
+            num, unit, name, row_kind, city, cnorm, state, zip_code, lat, lon, norm, area, src = row
+            around = set(WORD.findall(es_fold(es_region(zip_code)[0] + ' ' + area))) | set(es_words(ES_REGIONS.get(state, '')))
+            here = set(cnorm.split())
+            miss = (norm != key) * 4 + (bool(kind) and row_kind != kind) * 1 + (not zip_code.startswith(postcode)) * 3
+            miss += (unit != letter) * (1 if letter else 0.5) + sum(0 if t in here else 0.5 if t in around else 2 for t in places)
+            miss += 0.1 * bool(places and here - set(places) - TOWN_SKIP[country])      # Porto before Salir do Porto
+            if portugal and norm == key:
+                own = _pt_titles(pt_words(name))
+                miss += 0.25 * len(titles - own) + 0.1 * len(own - titles)
+            distance = 0
+            if near:
+                distance = (lat - near[0]) ** 2 + ((lon - near[1]) * math.cos(math.radians(near[0]))) ** 2
+            return miss, distance, len(norm)
+
+        sql = ('SELECT num,unit,street,kind,city,cnorm,state,zip,lat,lon,norm,' + ('area,src' if portugal else "'',''") + ' FROM addr WHERE ')
+        longer = sql + 'norm > ? AND norm < ? AND num = ?'
+        reach = (key, key + '\uffff', number)
         try:
-            with sqlite3.connect(ro_uri(path), uri=True) as connection:
-                rows += connection.execute(
-                    'SELECT num,unit,street,kind,city,cnorm,state,zip,lat,lon,norm FROM addr '
-                    'WHERE norm >= ? AND norm < ? AND num = ? ORDER BY length(norm) LIMIT 400',
-                    (key, key + '￿', number)).fetchall()
+            with closing(sqlite3.connect(ro_uri(path), uri=True)) as connection:      # closed, or Windows would not let the map change
+                # every row with this very street name: there are thousands of "Calle Mayor 5", and the town picks among them
+                rows = [(rank(row), country, row) for row in connection.execute(sql + 'norm = ? AND num = ? LIMIT 20000', (key, number))]
+                if min((r[0][0] for r in rows), default=9) >= 2:      # else no longer name ("Calle Mayor Alta") would be shown
+                    more = []
+                    if postcode:
+                        more = connection.execute(longer + ' AND zip LIKE ? LIMIT 400', (*reach, postcode + '%')).fetchall()
+                    if not more and places:
+                        more = connection.execute(longer + ' AND cnorm LIKE ?' * len(places) + ' LIMIT 400', (*reach, *(f'%{t}%' for t in places))).fetchall()
+                    if not more:
+                        more = connection.execute(longer + ' ORDER BY length(norm) LIMIT 400', reach).fetchall()
+                    rows += [(rank(row), country, row) for row in more]
+                if portugal and number.isdigit() and (places or postcode) and min((r[0][0] for r in rows), default=9) >= 2:
+                    for order, row in _closest(connection.execute(sql + 'norm = ?', (key,)), rank, int(number)):
+                        closest.append(row)
+                        rows.append((order, country, row))
+                found += rows
         except sqlite3.Error:
             continue
-    if not rows:
+    if not found:
         return []
-
-    def rank(row):
-        num, unit, name, row_kind, city, cnorm, state, zip_code, lat, lon, norm = row
-        province = es_fold(es_region(zip_code)[0])
-        here = set(cnorm.split()) | set(re.findall(r'[a-z]+', province)) | set(es_words(ES_REGIONS.get(state, '')))
-        town_hits = sum(word in here for word in town)
-        miss = (norm != key) * 4 + (bool(kind) and row_kind != kind) * 1 + (bool(postcode) and zip_code != postcode) * 3
-        miss += (unit != letter) * (1 if letter else 0.5) + (len(town) - town_hits) * 2
-        distance = 0
-        if near:
-            distance = (lat - near[0]) ** 2 + ((lon - near[1]) * math.cos(math.radians(near[0]))) ** 2
-        return miss, distance, len(norm)
-
-    rows.sort(key=rank)
-    best = rank(rows[0])[0]
+    found.sort(key=lambda f: f[0])
+    best = found[0][0][0]
     results, seen = [], set()
-    for row in rows:
-        num, unit, name, row_kind, city, cnorm, state, zip_code, lat, lon, norm = row
-        if rank(row)[0] > best + 2:  # the same street name in another town, when the postcode or town given matched
+    for (miss, _, _), country, row in found:
+        num, unit, name, row_kind, city, cnorm, state, zip_code, lat, lon, norm, area, src = row
+        if results and miss >= best + 2:  # the same street name in another town, when the postcode or town given matched
             break
-        if (num, unit, norm, zip_code) in seen:
+        same = (num, unit, norm, zip_code) if country == 'ES' else (num, unit, name, zip_code or (round(lat, 3), round(lon, 3)))
+        if same in seen:
             continue
-        seen.add((num, unit, norm, zip_code))
+        seen.add(same)
         place = ' '.join(part for part in (zip_code, city) if part)
+        if country == 'ES':
+            name, house = es_display_street(name), num if num != 'S-N' else 's/n'
+        else:
+            house = num.replace('LT ', 'Lote ')
         results.append({
-            'name': f'{es_display_street(name)} {num if num != "S-N" else "s/n"}{unit}', 'kind': 'Street address',
-            'detail': ', '.join(part for part in (place, ES_REGIONS.get(state, '')) if part),
-            'lat': lat, 'lon': lon, 'source': 'Overture Maps (scne.es)', 'onMap': True,
+            'name': f'{name} {house}{unit}', 'kind': 'Street address',
+            'detail': ', '.join(part for part in (place, area, ES_REGIONS.get(state, '')) if part)
+                      + (f' · the closest number to {number} in this index' if row in closest else ''),
+            'lat': lat, 'lon': lon, 'source': 'Overture Maps (scne.es)' if country == 'ES' else src, 'onMap': True,
         })
         if len(results) == limit:
             break
@@ -301,7 +475,7 @@ def find_addresses(query, geo_directory, limit=8, near=None):
     if not words:
         return []
     geo_directory = Path(geo_directory)
-    paths = [path for path in sorted((geo_directory / 'addresses').glob('*.sqlite')) if not path.stem.upper().startswith('ES')]
+    paths = [path for path in sorted((geo_directory / 'addresses').glob('*.sqlite')) if path.stem[:2].upper() not in TOWN_SKIP]
     if state:
         paths = [path for path in paths if path.stem.upper() == state]
     legacy = geo_directory / 'addresses.sqlite'

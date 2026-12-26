@@ -15,7 +15,10 @@ from pathlib import Path
 import osmium
 
 HERE = Path(__file__).resolve().parent.parent
-# Lastbook ES: several extracts may be given (Spain's peninsula and the Canary Islands come apart); each is read in turn
+sys.path.insert(0, str(HERE))
+from tools.build_map_es import atlantic  # noqa: E402
+# Lastbook ES: several extracts may be given (Spain's peninsula, the Canary Islands and Portugal come apart); each is read in turn. A
+# building two of them have, along the border, counts once, and Madeira and the Azores are left out
 SRCS = [Path(a) for a in sys.argv[1:]] or [HERE / 'library-data/geography/openstreetmap/us-latest.osm.pbf']
 OUT = Path(os.environ.get('BUILDINGS_OUT', HERE / 'derived/geo/buildings.sqlite'))
 WORLD = 2 ** 30
@@ -38,7 +41,7 @@ def metres(v):
 
 def main():
     t0 = time.time()
-    tiles, n, seen = {}, 0, 0
+    tiles, n, seen, done = {}, 0, 0, set()
     for w in (w for src in SRCS for w in (osmium.FileProcessor(str(src), osmium.osm.NODE | osmium.osm.WAY)
                                           .with_locations('flex_mem')
                                           .with_filter(osmium.filter.EntityFilter(osmium.osm.WAY))
@@ -66,16 +69,22 @@ def main():
         if mh >= h:
             mh = 0
         nodes = w.nodes
-        if len(nodes) < 4 or nodes[0].ref != nodes[-1].ref:
+        if len(nodes) < 4 or nodes[0].ref != nodes[-1].ref or w.id in done:
             continue
+        if len(SRCS) > 1:
+            done.add(w.id)
         pts = []
         try:
             for i in range(len(nodes) - 1):
                 nd = nodes[i]
                 lon, lat = nd.lon, nd.lat
+                if atlantic(lon, lat):
+                    break
                 s = math.sin(math.radians(max(-85, min(85, lat))))
                 pts.append((int((lon + 180) / 360 * WORLD), int((0.5 - math.log((1 + s) / (1 - s)) / (4 * math.pi)) * WORLD)))
         except osmium.InvalidLocationError:
+            continue
+        if not pts:
             continue
         cx = sum(p[0] for p in pts) // len(pts); cy = sum(p[1] for p in pts) // len(pts)
         buf = tiles.get((cx >> 16, cy >> 16))

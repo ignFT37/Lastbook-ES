@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Lastbook ES: zip the Spain map data as map sets, one for all of Spain (ES) and one for each autonomous community.
+"""Lastbook ES: zip the map data as map sets: Spain and Portugal (ES-PT), all of Spain (ES) and one for each autonomous community.
 
-  python tools/build_es_regions.py --data <data folder> --out <folder for the zips> [--regions ES,ES-RI] [--jobs 3] [--keep]
+  python tools/build_es_regions.py --data <data folder> --out <folder for the zips> [--regions ES-PT,ES-RI] [--jobs 3] [--keep]
 
 Setup installs one community's zip in place of the library's map set (docs/SETUP-API.md, "State maps"; engine/setup/install.py
 map_member lists what such a zip may hold). Each zip, Lastbook-Map-<code>.zip, holds map-set.json and:
@@ -19,6 +19,9 @@ map_member lists what such a zip may hold). Each zip, Lastbook-Map-<code>.zip, h
 ES holds the same files with everything in them: map, photos, buildings and addresses as they are (the source has only Spain in
 those), places, terrain and water without the rows of the US. Its zip is over GitHub's 2 GiB a file, so it is cut into
 Lastbook-Map-ES.zip.001, .002...: setup downloads them all and reads them as the one zip they are ("kind": "part" in the manifest).
+
+ES-PT is the same with mainland Portugal in it, and its addresses (derived/geo/addresses/PT.sqlite). It needs a data folder that has
+both countries; ES and the communities need one that has only Spain. So it is built only when asked for, and they without it.
 
 The source is a data folder as tools/build_map_es.py, build_places_es.py, build_addresses_es.py, build_terrain.py,
 build_water_es.py, fetch_aerial_es.py and build_osm_heights.py leave it. It is only read. Results, with each zip's size and
@@ -52,7 +55,8 @@ BASE_AERIAL_Z, AERIAL_MAX_Z = 10, 14
 STORED = {'derived/geo/terrain.sqlite', 'derived/geo/aerial.sqlite'}      # tiles are compressed already
 STATUS = {'state': 'complete', 'stage': 'ready'}
 INCLUDES = 'Local streets, buildings, terrain, aerial photos and addresses, plus water and help points'
-WHOLE = {'code': 'ES', 'title': 'Toda España', 'name_en': 'All of Spain', 'box': SPAIN, 'provinces': []}
+WHOLE = {'code': 'ES', 'title': 'Toda España', 'name_en': 'All of Spain', 'box': SPAIN, 'provinces': [], 'kind': 'country'}
+IBERIA = {'code': 'ES-PT', 'title': 'España y Portugal', 'name_en': 'Spain and mainland Portugal', 'box': SPAIN, 'provinces': [], 'kind': 'countries'}
 PART_MAX = 2 * 1024 ** 3 - 1024 ** 2      # GitHub Releases takes files under 2 GiB
 TITLES = {'ES-AN': 'Andalucía', 'ES-AR': 'Aragón', 'ES-AS': 'Asturias', 'ES-IB': 'Illes Balears', 'ES-CN': 'Canarias',
           'ES-CB': 'Cantabria', 'ES-CL': 'Castilla y León', 'ES-CM': 'Castilla-La Mancha', 'ES-CT': 'Cataluña',
@@ -66,7 +70,9 @@ def log(code, *a):
 
 
 def load_regions(only=None):
-    out = [WHOLE] if not only or WHOLE['code'] in only else []
+    if only and IBERIA['code'] in only and len(only) > 1:
+        sys.exit('ES-PT is built on its own: its data folder has Portugal, and the others would get it')
+    out = [WHOLE] if not only or WHOLE['code'] in only else [IBERIA] if IBERIA['code'] in only else []
     for r in json.loads(REGIONS_JSON.read_text(encoding='utf-8'))['regions']:
         if only and r['code'] not in only:
             continue
@@ -304,12 +310,15 @@ def build_region(args):
              ('buildings.sqlite', lambda: cut_buildings(geo / 'buildings.sqlite', g / 'buildings.sqlite', reg)),
              ('water.sqlite', lambda: cut_water(geo / 'water.sqlite', g / 'water.sqlite', reg)),
              ('addresses/ES.sqlite', lambda: cut_addresses(geo / 'addresses' / 'ES.sqlite', g / 'addresses' / 'ES.sqlite', reg))]
-    whole = code == WHOLE['code']
+    whole = code in (WHOLE['code'], IBERIA['code'])
     if whole:
         as_is = {'map.sqlite': {'features': 'SELECT count(*) FROM feat_idx_rowid', 'points': 'SELECT count(*) FROM poi'},
                  'aerial.sqlite': {'tiles': 'SELECT count(*) FROM tile'},
                  'buildings.sqlite': {'building_heights': "SELECT value FROM meta WHERE key='osm_heights'"},
                  'addresses/ES.sqlite': {'addresses': "SELECT value FROM meta WHERE key='count'"}}
+        if code == IBERIA['code']:
+            steps.append(('addresses/PT.sqlite', None))
+            as_is['addresses/PT.sqlite'] = {'addresses_pt': "SELECT value FROM meta WHERE key='count'"}
         steps = [(name, (lambda name=name: take(geo / name, g / name, as_is[name])) if name in as_is else step) for name, step in steps]
     for name, step in steps:
         t = time.time()
@@ -323,7 +332,7 @@ def build_region(args):
                                                    'seconds': round(time.time() - t0)}), encoding='utf-8')
     installed = sum(p.stat().st_size for p in work.rglob('*') if p.is_file())
     zip_path = Path(out) / f'Lastbook-Map-{code}.zip'
-    make_zip(work, zip_path, stored=() if whole else STORED)      # 0.6 GB less to download for all of Spain, for a slower unpack
+    make_zip(work, zip_path, stored=() if whole else STORED)      # 0.6 GB less to download for a whole country, for a slower unpack
     files = split(zip_path) if whole else [(zip_path, zip_path.stat().st_size, sha256(zip_path))]
     with install.archives([p for p, _, _ in files], ['part' if whole else 'zip'] * len(files)) as zips:
         for z in zips:
@@ -334,7 +343,7 @@ def build_region(args):
     log(code, f'zip {size / 1e6:,.0f} MB in {len(files)} (installed {installed / 1e6:,.0f} MB) sha256 {files[0][2][:16]} in {time.time() - t0:.0f} s')
     if any(n >= 2 * 1024 ** 3 for _, n, _ in files):
         log(code, 'WARNING: over 2 GiB, GitHub Releases would refuse it')
-    return {'id': code, 'title': reg['title'], 'name_en': reg['name_en'], 'kind': 'country' if whole else 'community', 'includes': INCLUDES,
+    return {'id': code, 'title': reg['title'], 'name_en': reg['name_en'], 'kind': reg.get('kind', 'community'), 'includes': INCLUDES,
             'box': list(reg['box']), 'provinces': reg['provinces'], 'installed_bytes': installed,
             'files': [{'name': p.name, 'size': n, 'sha256': digest, 'kind': 'part' if whole else 'zip'} for p, n, digest in files], 'counts': counts}
 
@@ -343,7 +352,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--data', required=True, help='the data folder holding derived/geo/')
     ap.add_argument('--out', required=True, help='where the zips and regions.json go')
-    ap.add_argument('--regions', help='comma-separated codes, e.g. ES,ES-RI (default: ES and the 19 communities)')
+    ap.add_argument('--regions', help='comma-separated codes, e.g. ES,ES-RI (default: ES and the 19 communities; ES-PT only when asked for, alone)')
     ap.add_argument('--jobs', type=int, default=3, help='regions built at once')
     ap.add_argument('--keep', action='store_true', help='keep each region\'s unzipped folder (out/build/<code>)')
     a = ap.parse_args()

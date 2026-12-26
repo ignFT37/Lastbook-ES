@@ -1,5 +1,6 @@
 > **Lastbook ES** es un fork no oficial de Lastbook adaptado a España: guía de emergencias con el 112, documentos oficiales españoles,
-> mapa detallado de toda España (o solo de tu comunidad, más ligero) e IA local que cabe en un portátil de 16 GB. No tiene relación con el proyecto Lastbook.
+> mapa detallado de España y del Portugal continental (o solo de España o de tu comunidad, más ligeros) e IA local que cabe en un portátil de
+> 16 GB. No tiene relación con el proyecto Lastbook.
 > Instalador para Windows en [Releases](https://github.com/ignFT37/Lastbook-ES/releases); cómo se construye, en
 > [docs/ES-RELEASE.md](docs/ES-RELEASE.md). Debajo sigue el README del proyecto original.
 >

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Detailed offline map of Spain: derived/geo/map.sqlite from Geofabrik's "free" GeoPackages (OpenStreetMap, ODbL), one
-per autonomous community plus the Canary Islands, with the coast from OSM land polygons.
+"""Detailed offline map of Spain, and of mainland Portugal: derived/geo/map.sqlite from Geofabrik's "free" GeoPackages
+(OpenStreetMap, ODbL), one per autonomous community plus the Canary Islands, with the coast from OSM land polygons. Portugal is one
+more extract (portugal-latest-free.gpkg.zip in --gpkg-dir), without its Madeira and Azores; for Spain alone keep it in another folder.
 
   buildenv/python tools/build_map_es.py --out <data>/derived/geo/map.sqlite --gpkg-dir <sources>/osm
         --land <sources>/osm/land-polygons-split-4326.zip --names <sources>/build/osm-names.sqlite [--only madrid,ceuta]
@@ -29,6 +30,7 @@ REGIONS = {  # Geofabrik extract -> (community code, name)
     'galicia': ('GA', 'Galicia'), 'madrid': ('MD', 'Comunidad de Madrid'), 'murcia': ('MC', 'Región de Murcia'),
     'navarra': ('NC', 'Navarra'), 'pais-vasco': ('PV', 'País Vasco'), 'la-rioja': ('RI', 'La Rioja'),
     'ceuta': ('CE', 'Ceuta'), 'melilla': ('ML', 'Melilla'),
+    'portugal': ('PT', 'Portugal'),
 }
 # Sea rectangles (W, S, E, N): every land polygon touching one is drawn over it, Portugal, France and Morocco included.
 SEA = [(-10.0, 34.8, 5.0, 44.3), (-18.6, 27.3, -13.0, 29.7)]
@@ -46,6 +48,9 @@ LANDUSE_KEEP = {'park': 'park', 'forest': 'green', 'grass': 'green', 'meadow': '
                 'retail': 'com', 'industrial': 'ind', 'military': 'ind', 'quarry': 'ind', 'landfill': 'ind'}
 PLACE_Z = {'county': 7, 'city': 6, 'town': 9, 'suburb': 12, 'village': 11, 'hamlet': 14, 'locality': 14, 'island': 11,
            'farm': 15, 'region': 5, 'national_capital': 4}
+# Every Portuguese town with the title of "cidade" is a place=city there: under 20,000 people, only these district capitals stay one
+PT_CAPITALS = {'Aveiro', 'Beja', 'Braga', 'Bragança', 'Castelo Branco', 'Coimbra', 'Évora', 'Faro', 'Guarda', 'Leiria', 'Lisboa', 'Portalegre',
+               'Porto', 'Santarém', 'Setúbal', 'Viana do Castelo', 'Vila Real', 'Viseu'}
 POI_KEEP = {'hospital', 'clinic', 'doctors', 'pharmacy', 'chemist', 'dentist', 'veterinary', 'fire_station', 'police',
             'drinking_water', 'water_tower', 'water_works', 'fountain', 'toilet', 'shelter', 'community_centre',
             'town_hall', 'school', 'library', 'supermarket', 'convenience', 'doityourself', 'hardware', 'garden_centre',
@@ -130,6 +135,11 @@ def bbox(parts):
     return min(xs), max(xs), min(ys), max(ys)
 
 
+def atlantic(lon, lat):
+    """Madeira, the Selvagens and the Azores, which Portugal's extract also has. The Canary Islands are farther south."""
+    return lon < -10 and lat > 29.8
+
+
 def area_z(minx, maxx, miny, maxy, base):
     """Small polygons only appear when zoomed in."""
     size = max(maxx - minx, maxy - miny)
@@ -189,7 +199,7 @@ def main():
     ap.add_argument('--land', help='land-polygons-split-4326.zip; without it the build has no coast or sea')
     ap.add_argument('--names', help='side file of named places and points for tools/build_places_es.py')
     ap.add_argument('--only', help='comma-separated Geofabrik extract names, e.g. madrid')
-    ap.add_argument('--as-of', default='2026-11-17', help='date of the Geofabrik extracts')
+    ap.add_argument('--as-of', default='2026-11-17', help='date of the Geofabrik extracts, as the map says it ("mapped by ...")')
     a = ap.parse_args()
     t0 = time.time()
     gdir = Path(a.gpkg_dir)
@@ -255,9 +265,12 @@ def main():
                         continue
                     keep.add(oid)
                 try:
-                    yield gpkg_parts(row[0]), row[2:], region
+                    parts = gpkg_parts(row[0])
+                    if atlantic(parts[0][0], parts[0][1]):
+                        continue
                 except Exception:
                     continue
+                yield parts, row[2:], region
         seen[table] = set()  # free the ids once a layer is done
 
     # Sea and land: rectangles of sea with the land polygons over them (both or neither)
@@ -312,6 +325,8 @@ def main():
                 pop = int(pop or 0)
             except (TypeError, ValueError):
                 pop = 0
+            if region == 'portugal' and cls == 'city' and pop < 20000 and name not in PT_CAPITALS:
+                cls = 'town'
             z = PLACE_Z.get(cls, 14)
             if cls in ('city', 'town', 'national_capital') and pop > 300000:
                 z = min(z, 5)

@@ -89,11 +89,14 @@
   }
 
   /* state maps (docs/SETUP-API.md, State maps). The person picks the state; Lastbook never looks for where it is */
-  /* Lastbook ES: the map of all of Spain (kind "country") goes first, and it is the one chosen until the person picks a region */
-  const isWhole = m => !!m && m.kind === 'country';
-  const maps = () => ((S.manifest && S.manifest.maps) || []).slice().sort((a, b) => isWhole(b) - isWhole(a) || String(a.title).localeCompare(String(b.title)));   // by name, as people look for theirs
+  /* Lastbook ES: the map of Spain and Portugal (kind "countries") goes first, and it is the one chosen until the person picks another.
+     All of Spain (kind "country") goes after it, ahead of the communities, whose maps it holds */
+  const isWhole = m => !!m && m.kind === 'countries';
+  const isCountry = m => !!m && m.kind === 'country';
+  const maps = () => ((S.manifest && S.manifest.maps) || []).slice().sort((a, b) => isWhole(b) - isWhole(a) || isCountry(b) - isCountry(a) || String(a.title).localeCompare(String(b.title)));   // by name, as people look for theirs
   const wholeMap = () => maps().find(m => isWhole(m) && m.available !== false);
-  const hasAll = id => id === 'us' || isWhole(mapById(id));   // every region is in it already
+  const hasAll = id => id === 'us' || isWhole(mapById(id));   // every map is in it already
+  const holds = (id, m) => hasAll(id) || (!!m && (m.id === id || (isCountry(mapById(id)) && m.kind === 'community')));   // the map installed has this one in it
   const mapById = id => maps().find(m => m.id === id);
   const mapName = id => id === 'us' ? 'the whole US' : (mapById(id) || {}).title || id;
   /* the detailed map the library will have once the chosen pack is in: the person's state map, or the one the pack carries */
@@ -106,7 +109,7 @@
   const addressById = id => addresses().find(a => a.id === id);
   const addressAdds = () => { const a = addressById(selectedState()); return a && a.available !== false && !((cur() || {}).address_indexes || []).includes(a.id) ? a : null };
   const mapMissing = () => !selectedState();
-  const mapAdds = () => { const m = mapById(chosenMap()); return m && m.id !== mapNow() && !hasAll(mapNow()) ? m : null };
+  const mapAdds = () => { const m = mapById(chosenMap()); return m && !holds(mapNow(), m) ? m : null };
   function packSummary(p) {
     const text = p.summary || '';
     if (p.id !== 'medium' || !maps().length) return text;
@@ -267,7 +270,7 @@
     main.querySelectorAll('[data-pack-summary]').forEach(el => { el.textContent = packSummary(packById(el.dataset.packSummary)) });
     const selected = selectedState();
     const option = m => {
-      const a = addressById(m.id), included = hasAll(now) || m.id === now;
+      const a = addressById(m.id), included = holds(now, m);
       const addressIncluded = ((cur() || {}).address_indexes || []).includes(m.id);
       const off = !included && m.available === false;
       const bytes = (included ? 0 : toGet(m)) + (a && a.available !== false && !addressIncluded ? packDl(a) : 0);
@@ -275,15 +278,15 @@
       return `<option value="${esc(m.id)}"${selected === m.id ? ' selected' : ''}${off ? ' disabled' : ''}>${esc(m.title)} — ${details}</option>`;
     };
     const regions = maps().filter(m => !isWhole(m)).map(option).join('');
-    const opts = wholeMap() ? option(wholeMap()) + `<optgroup label="Only one region, a smaller download">${regions}</optgroup>` : regions;
+    const opts = wholeMap() ? option(wholeMap()) + `<optgroup label="Only part of it, a smaller download">${regions}</optgroup>` : regions;
     const sel = mapById(selected), a = addressAdds();
-    const mapIncluded = hasAll(now) || selected === now;
+    const mapIncluded = holds(now, sel);
     const bytes = (sel && !mapIncluded ? toGet(sel) : 0) + (a ? packDl(a) : 0);
     const disk = (sel && !mapIncluded ? sel.installed_bytes || 0 : 0) + (a ? a.installed_bytes || 0 : 0);
     const unavailable = selected && addresses().length && (!addressById(selected) || addressById(selected).available === false);
     let hint = !sel ? 'Select your region to continue.' : bytes ? `${size(bytes)} download · ${size(disk)} on disk${mapIncluded && a ? '. Your map is already included; only the address index downloads.' : ''}` : 'Your regional map is already included.';
-    if (wholeMap() && sel) hint = hasAll(now) ? `${esc(mapName(now))} is installed: every region is included.` : mapIncluded ? hint
-      : `${bytes ? size(bytes) + ' download' : 'Already downloaded'} · ${size(disk)} on disk. ${isWhole(sel) ? 'Every region is in it: nothing else to download when you travel.' : 'Street detail for this region only; another one is another download.'}`;
+    if (wholeMap() && sel) hint = mapIncluded ? `${esc(mapName(now))} is installed${selected === now ? '' : ': it has this map in it'}.`
+      : `${bytes ? size(bytes) + ' download' : 'Already downloaded'} · ${size(disk)} on disk. ${isWhole(sel) ? 'All of Spain and mainland Portugal: nothing else to download when you travel.' : isCountry(sel) ? 'Every region of Spain; Portugal without streets.' : 'Street detail for this region only; another one is another download.'}`;
     if (unavailable) hint = (bytes ? `${size(bytes)} download · ${size(disk)} on disk.` : 'Your regional map is already included.') + ' Street-address search is not available for this region yet.';
     box.innerHTML = `<h2>${ico('map')}Your local map</h2>
       <p class="s-mapnote">Local streets, buildings, water and places to get help. Available offline.</p>
@@ -301,7 +304,7 @@
     $('#sum').innerHTML = need ? `
       <div class="s-nums"><span><small>Download</small><b>${dl ? size(dl) : 'None'}</b></span><span><small>Space needed</small><b>${size(short ? short.need_bytes : need)}</b></span><span><small>Free on ${esc(diskName(d))}</small><b>${short ? size(short.free_bytes) : free != null ? size(free) : 'Checked at start'}</b></span></div>
       ${free == null && !short ? '' : `<div class="s-meter${short ? ' bad' : ''}" role="img" aria-label="Uses ${Math.round(pct)} percent of the free space"><i style="width:${pct}%"></i></div>`}
-      ${short ? `<p class="s-short">${ico('warn')}<span>Not enough room: this needs ${size(short.need_bytes)}, and ${esc(diskName(d))} has ${size(short.free_bytes)} free. ${isWhole(mapAdds()) ? 'Pick only one region' : 'Pick a smaller library'}${c ? '' : ' or another folder'}.</span></p>` : ''}
+      ${short ? `<p class="s-short">${ico('warn')}<span>Not enough room: this needs ${size(short.need_bytes)}, and ${esc(diskName(d))} has ${size(short.free_bytes)} free. ${isWhole(mapAdds()) || isCountry(mapAdds()) ? 'Pick a smaller map' : 'Pick a smaller library'}${c ? '' : ' or another folder'}.</span></p>` : ''}
       ${folderRow()}`
       : `<p class="s-nothing">${c ? 'This is what you have now.' : 'Pick a library.'}</p>${c ? '' : folderRow()}`;
     const b = $('#start');
@@ -383,8 +386,8 @@
         ${m && m.available !== false ? `<div class="s-row">${ico('ai', 's-ri')}<span><b>Local AI</b><small>${c.model ? 'On this computer · ' + size(m.size) : aiFits() ? 'Not installed · about ' + size(m.size) : esc((S.hardware.ai && S.hardware.ai.why) || 'Not for this computer.')}</small></span>
           ${c.model ? (!CAN.removeAi ? '' : confirmRemove ? `<span class="s-confirm"><button class="btn danger" id="rmYes">Remove</button><button class="btn plain" id="rmNo">Keep</button></span>` : '<button class="btn plain" id="rmAi">Remove</button>') : aiFits() ? `<button class="btn" id="addAi">Add</button>` : ''}</div>` : ''}
         ${maps().length ? (() => { const mNow = c.map && c.map !== 'base' ? c.map : packMap(c.pack);
-          return `<div class="s-row">${ico('map', 's-ri')}<span><b>${mNow ? 'Detailed map: ' + esc(mapName(mNow)) : 'Detailed map'}</b><small>${mNow ? (mNow === 'us' ? 'Local streets and terrain everywhere' : hasAll(mNow) ? 'Local streets, buildings and terrain in every region' : 'Local streets, buildings and terrain') : 'None yet. Add one for your region.'}</small></span>
-          ${isWhole(mapById(mNow)) ? '<span class="s-badge here">Every region</span>' : `<button class="btn plain" id="mapCh">${wholeMap() ? 'Change map' : (c.address_indexes || []).length || !addresses().length ? 'Choose region' : 'Add address search'}</button>`}</div>` })() : ''}
+          return `<div class="s-row">${ico('map', 's-ri')}<span><b>${mNow ? 'Detailed map: ' + esc(mapName(mNow)) : 'Detailed map'}</b><small>${mNow ? (mNow === 'us' ? 'Local streets and terrain everywhere' : hasAll(mNow) || isCountry(mapById(mNow)) ? 'Local streets, buildings and terrain in every region' : 'Local streets, buildings and terrain') : 'None yet. Add one for your region.'}</small></span>
+          ${isWhole(mapById(mNow)) ? '<span class="s-badge here">Everything</span>' : `<button class="btn plain" id="mapCh">${wholeMap() ? 'Change map' : (c.address_indexes || []).length || !addresses().length ? 'Choose region' : 'Add address search'}</button>`}</div>` })() : ''}
       </div>
       ${old ? `<div class="s-row s-old">${ico('folder', 's-ri')}<span><b>The old library is still here</b><small>${esc(home(old.path))}${old.bytes ? ' · ' + size(old.bytes) : ''}</small></span>${confirmOld ? `<span class="s-confirm"><span>Delete it for good?</span><button class="btn danger" id="oldYes">Delete</button><button class="btn plain" id="oldNo">Keep</button></span>` : `<button class="btn plain" id="rmOld">${ico('trash')}Delete it</button>`}</div>` : ''}
       ${computer()}
