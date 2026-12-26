@@ -409,6 +409,8 @@ def main():
     print(f'{time.strftime("%Y-%m-%d %H:%M:%S")} start pid={os.getpid()} args={sys.argv[1:]} data={data}', flush=True)
     if note and note.get('error'):      # startup ran before the log was open: what it said went nowhere
         print('setup: the staged switch:', note['error'], flush=True)
+        if not note.get('again'):       # Lastbook ES: said to the person too, or a map that did not change looks like nothing happened
+            show_error(note['error'])
     if sys.platform == 'win32':
         import ctypes
         ctypes.windll.kernel32.SetErrorMode(0x0003)     # SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX: a crash here goes to nobody, and processes started from here inherit that

@@ -12,6 +12,7 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE.parents[1])]
 import main  # noqa: E402
+from engine.setup import APP_DIR as main_app_dir  # noqa: E402  Lastbook ES: 'LastbookES', not 'Lastbook'
 from app.tests import shorttemp  # noqa: E402
 
 
@@ -41,7 +42,7 @@ class Lookup(unittest.TestCase):
         shutil.rmtree(self.tmp)
 
     def settings(self):
-        return self.home / 'Library' / 'Application Support' / 'Lastbook' / 'settings.json'
+        return self.home / 'Library' / 'Application Support' / main_app_dir / 'settings.json'
 
     def test_nothing_found(self):
         (self.home / 'Downloads' / 'Other').mkdir(parents=True)
@@ -163,7 +164,7 @@ class Lookup(unittest.TestCase):
                 mock.patch.dict(os.environ, {'SystemDrive': 'C:'}), mock.patch.object(setup_api, 'path_too_deep', deep):
             with mock.patch.object(install, 'private_folder', lambda p: True):
                 folder, why = main.default_choice()
-                self.assertEqual(folder, Path('C:\\') / 'Lastbook')
+                self.assertEqual(folder, Path('C:\\') / main_app_dir)
                 self.assertIn('your user folder’s path is too long', why)
             with mock.patch.object(install, 'private_folder', lambda p: False):     # cannot make it: the person chooses
                 self.assertEqual(main.default_choice(), (long_local, None))
@@ -173,14 +174,14 @@ class Lookup(unittest.TestCase):
             self.assertEqual(main.default_choice(), (short_local, None))
 
     def test_windows_places(self):
-        with mock.patch.object(main.sys, 'platform', 'win32'), mock.patch.dict(os.environ, {'APPDATA': str(self.tmp / 'Roaming'), 'LOCALAPPDATA': str(self.tmp / 'Local')}):
-            self.assertEqual(main.app_folders(), (self.tmp / 'Roaming' / 'Lastbook', self.tmp / 'Local' / 'Lastbook'))
-            self.assertEqual(main.default_parent(), self.tmp / 'Local' / 'Lastbook')
+        with mock.patch.object(main.sys, 'platform', 'win32'), mock.patch.dict(os.environ, {'APPDATA': str(self.tmp / 'Roaming'), 'LOCALAPPDATA': str(self.tmp / 'L')}):
+            self.assertEqual(main.app_folders(), (self.tmp / 'Roaming' / main_app_dir, self.tmp / 'L' / main_app_dir))
+            self.assertEqual(main.default_parent(), self.tmp / 'L' / main_app_dir)
             local = library(main.default_parent() / 'LastbookData')
             self.assertEqual(main.data_folder(None), local)
             chosen = library(self.tmp / 'D' / 'LastbookData')
             main.remember(chosen)
-            self.assertTrue((self.tmp / 'Roaming' / 'Lastbook' / 'settings.json').is_file())
+            self.assertTrue((self.tmp / 'Roaming' / main_app_dir / 'settings.json').is_file())
             self.assertEqual(main.data_folder(None), chosen)
 
 

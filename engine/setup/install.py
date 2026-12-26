@@ -395,19 +395,20 @@ def swap_map(lib, new, old_dir):
         for rel in map_files(lib):
             dest = old_dir / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(lib / rel, dest)
+            _rename(lib / rel, dest)       # Lastbook ES: tried again while a file is in use, as switch() does
             moved_out.append(rel)
         for rel in map_files(new):
             dest = lib / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(new / rel, dest)
+            _rename(new / rel, dest)
             moved_in.append(rel)
     except OSError as e:
         for rel in moved_in:
             os.replace(lib / rel, new / rel)
         for rel in moved_out:
             os.replace(old_dir / rel, lib / rel)
-        raise Refused('activate', f'Lastbook could not put the new map in place ({type(e).__name__}).')
+        raise Refused('activate', f'Lastbook could not put the new map in place ({type(e).__name__}), so the one you had is still here. '
+                                  'Try again from Map downloads.')
 
 
 def replace_map_in(staged, new):

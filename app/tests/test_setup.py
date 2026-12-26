@@ -968,12 +968,12 @@ class Switching(Base):
         with self.in_use(cur, 99):
             lib, note = api.startup(self.settings)
         api.opened(self.settings, lib, note)
-        hold = self.files.hold['model.gguf'] = Hold(10)
+        self.files.pace = 0.06      # Lastbook ES: slow enough to cancel half way (upstream's later Hold is not in this tree)
         s = self.setup('manage', current=cur)
         s.start('small', True)
-        self.assertTrue(hold.reached.wait(10))
+        time.sleep(0.1)
         self.assertEqual(s.cancel()['error']['code'], 'cancelled')
-        hold.release.set()
+        self.files.pace = 0
         self.assertTrue(api._pending_file(self.settings).is_file())
         self.assertTrue(install.is_library(new))
         lib, note = api.startup(self.settings)
@@ -1250,6 +1250,42 @@ class Maps(Base):
         lib, note = api.startup(self.settings)
         self.assertIn('error', note)
         self.assertEqual((cur / 'derived/geo/map.sqlite').read_bytes(), b'old')
+
+    def map_staged(self):
+        """An open library with a map, and another map unpacked and waiting for the restart."""
+        cur = self.parent / 'LastbookData'
+        (cur / 'library-data').mkdir(parents=True)
+        (cur / 'library-data/catalog.json').write_text('{}')
+        work = self.parent / 'LastbookData.setup'
+        new = work / 'unpack-map' / 'LastbookData'
+        for lib, name in ((cur, 'ES-MD'), (new, 'ES-GA')):
+            (lib / 'derived/geo').mkdir(parents=True)
+            (lib / 'derived/geo/map.sqlite').write_bytes(name.encode())
+            (lib / 'map-set.json').write_text(json.dumps({'name': name, 'files': {'derived/geo/map.sqlite': 5}}))
+        self.settings.mkdir(parents=True)
+        install.stage_switch(api._pending_file(self.settings), new, cur, kind='map')
+        (self.settings / 'setup.json').write_text(json.dumps({'work': str(work)}))
+        return cur
+
+    @unittest.skipUnless(sys.platform == 'win32', 'only Windows refuses to rename a file in use')
+    def test_map_switch_waits_for_a_map_still_open(self):
+        """Lastbook ES: the app that is closing still has map.sqlite open when the new copy starts. The switch waits for it: it used to
+        give up at once and put the old map back without a word."""
+        cur = self.map_staged()
+        held = open(cur / 'derived/geo/map.sqlite', 'rb')
+        threading.Timer(1, held.close).start()
+        lib, note = api.startup(self.settings)
+        self.assertNotIn('error', note)
+        self.assertEqual(install.map_name(lib), 'ES-GA')
+        self.assertEqual((cur / 'derived/geo/map.sqlite').read_bytes(), b'ES-GA')
+
+    @unittest.skipUnless(sys.platform == 'win32', 'only Windows refuses to rename a file in use')
+    def test_map_that_stays_open_is_kept_and_said(self):
+        cur = self.map_staged()
+        with mock.patch.object(install, 'RENAME_WAITS', (0.01,)), open(cur / 'derived/geo/map.sqlite', 'rb'):
+            lib, note = api.startup(self.settings)
+        self.assertEqual(install.map_name(lib), 'ES-MD')
+        self.assertIn('the one you had is still here', note['error'])
 
     def test_space_counts_the_map(self):
         mf, _ = self.map_manifest()
