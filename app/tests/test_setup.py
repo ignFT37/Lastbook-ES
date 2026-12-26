@@ -1329,6 +1329,180 @@ class Maps(Base):
         self.assertEqual([x['id'] for x in merged['maps']], ['CA'])
 
 
+class MapInParts(Base):
+    """Lastbook ES: the map of all of Spain is one zip over GitHub's 2 GiB a file, so it is published cut into parts."""
+
+    def in_parts(self, n=3):
+        """(manifest offering the map ES in n parts, its files, the parts' names). The same bytes as one zip, cut anywhere."""
+        zpath = self.tmp / 'Lastbook-Map-ES.zip'
+        files = make_map(zpath, 'ES')
+        data = zpath.read_bytes()
+        zpath.unlink()
+        each = -(-len(data) // n)
+        parts = []
+        for i in range(n):
+            name, piece = f'Lastbook-Map-ES.zip.{i + 1:03d}', data[i * each:(i + 1) * each]
+            self.files.data[name] = piece
+            parts.append({'name': name, 'url': f'{self.base}/{name}', 'size': len(piece), 'sha256': sha(piece), 'kind': 'part'})
+        m = self.manifest().current
+        raw = {**m, 'maps': [{'id': 'ES', 'title': 'Toda España', 'kind': 'country', 'includes': 'x', 'available': True,
+                              'installed_bytes': sum(map(len, files.values())), 'files': parts}]}
+        v = manifest.validate(raw, ALLOWED)
+        self.assertEqual([x['id'] for x in v['maps']], ['ES'])
+        return manifest.Manifest(bundled=v, remote=None, allowed=ALLOWED, context=self.ctx), files, [x['name'] for x in parts]
+
+    def library(self):
+        cur = self.parent / 'LastbookData'
+        (cur / 'library-data').mkdir(parents=True)
+        (cur / 'library-data/catalog.json').write_text('{}')
+        (cur / 'derived/geo').mkdir(parents=True)
+        (cur / 'derived/geo/map.sqlite').write_bytes(b'old')
+        return cur
+
+    def asked(self, name):
+        return [rng for n, rng, _ in self.files.log if n == name]
+
+    def test_first_run_downloads_the_parts_and_installs_the_map(self):
+        mf, files, names = self.in_parts()
+        s = self.setup(manifest=mf)
+        j = s.start('small', False, map_id='ES')
+        self.assertEqual([(i['kind'], i['id']) for i in j['items']], [('pack', 'small'), ('map', 'ES')])
+        self.assertEqual(j['items'][1]['bytes_total'], sum(len(self.files.data[n]) for n in names))
+        self.assertEqual(self.wait(s)['state'], 'done')
+        self.assertEqual([len(self.asked(n)) for n in names], [1, 1, 1])
+        self.assertEqual(list((self.parent / 'LastbookData.setup' / 'downloads').iterdir()), [])      # the parts went once unpacked
+        lib, _ = api.startup(self.settings)
+        self.assertEqual(install.map_name(lib), 'ES')
+        for k, v in files.items():
+            self.assertEqual((lib / k).read_bytes(), v, k)
+
+    def test_parts_already_here_are_used_and_the_rest_resumes(self):
+        """A part in the app's own folder is not downloaded, nor deleted afterwards; one cut mid-file carries on from there."""
+        mf, files, names = self.in_parts()
+        cur = self.library()
+        (self.parent / names[1]).write_bytes(self.files.data[names[1]])
+        self.files.cut_after[names[2]] = [100_000]
+        s = self.setup('manage', current=cur, manifest=mf)
+        with fast_backoff():
+            s.start(None, False, map_id='ES')
+            self.assertEqual(self.wait(s)['state'], 'done')
+        self.assertEqual((self.asked(names[0]), self.asked(names[1])), ([None], []))
+        self.assertEqual((self.asked(names[2])[0], len(self.asked(names[2]))), (None, 2))
+        self.assertRegex(self.asked(names[2])[1], r'^bytes=[1-9]\d*-$')
+        self.assertTrue((self.parent / names[1]).is_file())
+        lib, note = api.startup(self.settings)
+        self.assertNotIn('error', note)
+        self.assertEqual((install.map_name(lib), (lib / 'derived/geo/map.sqlite').read_bytes()), ('ES', files['derived/geo/map.sqlite']))
+
+    def test_with_every_part_here_nothing_is_downloaded(self):
+        mf, _, names = self.in_parts()
+        cur = self.library()
+        for n in names:
+            (self.parent / n).write_bytes(self.files.data[n])
+        s = self.setup('manage', current=cur, manifest=mf)
+        with mock.patch.object(hardware, 'disk_of', lambda p: (0, 10 ** 12)):
+            self.assertEqual(s.start(None, False, map_id='ES')['need_bytes'], install.SPACE_MARGIN + mf.map('ES')['installed_bytes'])
+        self.assertEqual(s.start(None, False, map_id='ES')['items'][0]['source'], 'found')
+        self.assertEqual(self.wait(s)['state'], 'done')
+        self.assertEqual(self.files.log, [])
+
+    def test_a_damaged_part_is_fetched_again_alone(self):
+        mf, _, names = self.in_parts()
+        self.files.corrupt[names[1]] = 1
+        s = self.setup('manage', current=self.library(), manifest=mf)
+        s.start(None, False, map_id='ES')
+        self.assertEqual(self.wait(s)['state'], 'done')
+        self.assertEqual([len(self.asked(n)) for n in names], [1, 2, 1])
+
+    def test_a_part_that_stays_damaged_leaves_the_library(self):
+        mf, _, names = self.in_parts()
+        self.files.corrupt[names[2]] = 2
+        cur = self.library()
+        s = self.setup('manage', current=cur, manifest=mf)
+        s.start(None, False, map_id='ES')
+        self.assertEqual(self.wait(s)['error']['code'], 'checksum')
+        self.assertEqual((cur / 'derived/geo/map.sqlite').read_bytes(), b'old')
+        self.assertFalse(api._pending_file(self.settings).exists())
+
+    def test_an_unpack_that_fails_lets_go_of_the_parts(self):
+        """Windows does not delete an open file: Cancel after a failed unpack must still clear the downloads."""
+        mf, _, names = self.in_parts()
+        s = self.setup('manage', current=self.library(), manifest=mf)
+        with mock.patch.object(install, 'unpack', side_effect=install.Refused('unpack', 'no')):
+            s.start(None, False, map_id='ES')
+            self.assertEqual(self.wait(s)['error']['code'], 'unpack')
+        downloads = self.parent / 'LastbookData.setup' / 'downloads'
+        self.assertEqual(sorted(p.name for p in downloads.iterdir()), names)      # kept for a retry
+        s.retry()
+        self.assertEqual(self.wait(s)['state'], 'done')
+        self.assertEqual([len(self.asked(n)) for n in names], [1, 1, 1])
+        self.assertEqual(list(downloads.iterdir()), [])
+
+    def test_parts_of_another_order_are_no_zip(self):
+        _, _, names = self.in_parts()
+        for n in names:
+            (self.tmp / n).write_bytes(self.files.data[n])
+        with install.archives([self.tmp / n for n in names], ['part'] * 3) as zips:
+            self.assertEqual(len(install.check_zip(zips[0], 10 * MiB, install.map_member)[0]), 6)
+        with self.assertRaises(install.Refused), install.archives([self.tmp / n for n in names[::-1]], ['part'] * 3) as zips:
+            install.check_zip(zips[0], 10 * MiB, install.map_member)
+
+    def test_a_map_packed_some_other_way_is_not_offered(self):
+        """What a later version might publish: the rest of its list still counts (1.0.1 and 1.0.2 would offer it and fail)."""
+        def entry(mid, *kinds, names=None):
+            return {'id': mid, 'available': True, 'installed_bytes': 5, 'files': [
+                {'name': (names or 'abcdef')[i] + '.bin', 'url': f'{self.base}/x', 'size': 1, 'sha256': '0' * 64, 'kind': k} for i, k in enumerate(kinds)]}
+        v = manifest.validate({'version': 1, 'maps': [entry('A', 'zip'), entry('B', 'part', 'part'), entry('C', 'part'), entry('D', 'zip', 'part'),
+                                                      entry('E', 'zst'), entry('F', 'part', 'part', names='xx'), entry('G', 'zip', 'zip')]}, ALLOWED)
+        self.assertEqual([x['id'] for x in v['maps']], ['A', 'B', 'G'])
+
+    def test_the_ai_is_suggested_only_with_room_for_all_of_spain(self):
+        """The first run has the map of all of Spain chosen already, so what it takes counts before the AI is suggested."""
+        mf, _, _ = self.in_parts()
+        big = {**mf.current, 'maps': [{**mf.current['maps'][0], 'installed_bytes': 50 * 10 ** 9}]}
+        hw = {'ram_bytes': 64 * 2 ** 30, 'gpus': [], 'unified_memory': True, 'ai': {'fits': True, 'why': ''},
+              'disks': [{'path': str(self.parent), 'free_bytes': 40 * 10 ** 9, 'total_bytes': 10 ** 12}]}
+        with mock.patch.object(hardware, 'disk_of', lambda p: (40 * 10 ** 9, 10 ** 12)):
+            r = self.setup(manifest=manifest.Manifest(bundled=big, remote=None)).recommend(hw)
+            self.assertEqual((r['pack'], r['ai']), ('small', False))
+            r = self.setup(manifest=manifest.Manifest(bundled={**big, 'maps': []}, remote=None)).recommend(hw)
+            self.assertEqual((r['pack'], r['ai']), ('small', True))
+
+
+class ReleaseManifest(unittest.TestCase):
+    """Lastbook ES: packaging/release_manifest.py, which writes what the app carries and what the release publishes."""
+
+    def test_maps_from_two_releases_and_the_published_copy(self):
+        tmp = shorttemp.mkdtemp('lastbook-manifest-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        rel = 'https://github.com/ignFT37/Lastbook-ES/releases/download'
+
+        def folder(name, mid, kind, *files):
+            (tmp / name).mkdir()
+            (tmp / name / 'regions.json').write_text(json.dumps({'regions': [{'id': mid, 'title': mid, 'kind': kind, 'installed_bytes': 9, 'includes': 'x', 'files': [
+                {'name': n, 'size': 5, 'sha256': '0' * 64, 'kind': k} for n, k in files]}]}), encoding='utf-8')
+            return str(tmp / name)
+        (tmp / 'packs.json').write_text(json.dumps({'packs': [{'id': 'small', 'available': True, 'installed_bytes': 5, 'map': 'base', 'files': [
+            {'name': 'a.zip', 'url': 'https://downloads.lastbook.org/a.zip', 'size': 1, 'sha256': '0' * 64}]}]}), encoding='utf-8')
+        regions = folder('old', 'ES-RI', 'community', ('ri.zip', 'zip'))
+        spain = folder('new', 'ES', 'country', ('es.zip.001', 'part'), ('es.zip.002', 'part'))
+
+        def build(*maps):
+            return subprocess.run([sys.executable, '-B', str(ROOT / 'packaging' / 'release_manifest.py'), '--packs', str(tmp / 'packs.json'), '--out', str(tmp / 'app.json'),
+                                   '--publish-out', str(tmp / 'public.json'), *maps], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
+        r = build('--maps-from', spain, '--maps-base', f'{rel}/v1.1.0', '--maps-from', regions, '--maps-base', f'{rel}/v1.0.1/')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        carried, public = (json.loads((tmp / n).read_text(encoding='utf-8')) for n in ('app.json', 'public.json'))
+        self.assertEqual({x['id']: [f['url'] for f in x['files']] for x in carried['maps']},
+                         {'ES': [f'{rel}/v1.1.0/es.zip.001', f'{rel}/v1.1.0/es.zip.002'], 'ES-RI': [f'{rel}/v1.0.1/ri.zip']})
+        self.assertEqual([x['id'] for x in public['maps']], ['ES-RI'])      # 1.0.1 and 1.0.2 read it: a map in parts would fail there
+        self.assertEqual({k: v for k, v in public.items() if k != 'maps'}, {k: v for k, v in carried.items() if k != 'maps'})
+        self.assertEqual([x['id'] for x in manifest.merge(manifest.validate(carried), manifest.validate(public))['maps']], ['ES-RI', 'ES'])
+        for maps in (('--maps-from', spain), ('--maps-from', spain, '--maps-base', rel, '--maps-from', spain, '--maps-base', rel),
+                     ('--maps-from', folder('bad', 'ES', 'country', ('es.zip.001', 'part')), '--maps-base', rel)):
+            self.assertNotEqual(build(*maps).returncode, 0, maps)
+
+
 class SpainLibrary(unittest.TestCase):
     """Lastbook ES: engine/setup/spain.py puts the Spanish documents into a library setup has just unpacked."""
 

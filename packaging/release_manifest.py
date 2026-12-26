@@ -3,6 +3,7 @@
 
   python3 -I -B packaging/release_manifest.py [--packs derived/release/manifest-v1.json] [--out derived/release/setup/manifest-v1.json]
                                               [--measure /path/to/the.gguf] [--small-from derived/release/1.0.0-20261104-1507]
+                                              [--maps-from FOLDER --maps-base URL]... [--publish-out manifest-v1.json]
 
 Packs come from derived/release/manifest-v1.json, which session publish-packs writes for each verified pack. The model entry comes
 from llm_local.py's constants (file, size, SHA-256, revision), so the two cannot drift. memory_bytes is llama.cpp's measure of
@@ -10,6 +11,10 @@ the model and its context (device + host bytes from lastbook-llm --measure): MEA
 --small-from builds the Small pack's entry from a release folder's SHA256SUMS.txt when the packs file has none (before
 publish-packs has written it). Every URL must be on an allowed host (engine/setup/download.py) or the build stops.
 The packaging spec bundles the output as setup/manifest-v1.json.
+
+Lastbook ES: each --maps-from folder (tools/build_es_regions.py) goes with the --maps-base its files are published at, in the same
+order, so maps that have not changed stay in the release that has them. --publish-out writes the manifest to publish with the release:
+the same without the maps in parts, because Lastbook ES 1.0.1 and 1.0.2 read it and would offer a map they cannot unpack.
 """
 import argparse
 import json
@@ -79,8 +84,9 @@ def main():
     ap.add_argument('--out', default=str(ROOT / 'derived' / 'release' / 'setup' / 'manifest-v1.json'))
     ap.add_argument('--measure', help='a copy of the model file to measure memory_bytes from')
     ap.add_argument('--small-from', help='a release folder holding Lastbook-Small.zip and SHA256SUMS.txt')
-    ap.add_argument('--maps-from', help='Lastbook ES: the folder tools/build_es_regions.py wrote (regions.json and the map zips)')
-    ap.add_argument('--maps-base', help='Lastbook ES: the address the map zips are published at, one asset each')
+    ap.add_argument('--maps-from', action='append', default=[], help='Lastbook ES: a folder tools/build_es_regions.py wrote (regions.json and the map zips); may be repeated')
+    ap.add_argument('--maps-base', action='append', default=[], help='Lastbook ES: the address the zips of each --maps-from are published at, one asset each')
+    ap.add_argument('--publish-out', help='Lastbook ES: also write the manifest to publish with the release (no maps in parts)')
     a = ap.parse_args()
     try:
         src = json.loads(Path(a.packs).read_text(encoding='utf-8'))
@@ -98,18 +104,27 @@ def main():
     if not packs:
         sys.exit(f'no packs: {a.packs} is missing or empty (publish-packs writes it); --small-from builds Small alone')
     maps = list(src.get('maps') or [])
-    if a.maps_from:
-        if not a.maps_base:
-            sys.exit('--maps-from needs --maps-base')
-        maps += maps_from(a.maps_from, a.maps_base)
+    if len(a.maps_from) != len(a.maps_base):
+        sys.exit('each --maps-from needs its --maps-base')
+    for folder, base in zip(a.maps_from, a.maps_base):
+        maps += maps_from(folder, base)
+    if len({x['id'] for x in maps}) != len(maps):
+        sys.exit('the same map comes from two folders')
     out = {'version': 1, 'published': src.get('published') or time.strftime('%Y-%m-%d'), 'packs': packs, 'maps': maps,
            'address_indexes': list(src.get('address_indexes') or []),
            'models': [model_entry(measure(a.measure) if a.measure else MEASURED_MEMORY)]}
-    if manifest.validate(out) is None:
+    checked = manifest.validate(out)
+    if checked is not None and [x['id'] for x in checked['maps']] != [x['id'] for x in maps]:
+        sys.exit('setup would not offer every map: its files are neither zips nor the parts of one zip')
+    if checked is None:
         bad = [f.get('url') for p in packs for f in p.get('files', []) if not download.url_allowed(f.get('url'))]
         sys.exit('the manifest does not pass engine/setup/manifest.validate' + (f'; addresses not allowed: {bad}' if bad else ''))
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(out, indent=1) + '\n', encoding='utf-8')
+    if a.publish_out:
+        whole = [x for x in maps if all(f['kind'] == 'zip' for f in x['files'])]
+        Path(a.publish_out).write_text(json.dumps({**out, 'maps': whole}, indent=1) + '\n', encoding='utf-8')
+        print(f'{a.publish_out}: the one to publish, {len(whole)} maps')
     print(f'{a.out}: {len(out["maps"])} maps, {len(packs)} packs ({", ".join(p["id"] + ("" if p.get("available") else " later") for p in packs)}), 1 model')
 
 

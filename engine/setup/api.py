@@ -394,7 +394,8 @@ class Setup:
         if elsewhere:
             home_free = free
             free, margin = elsewhere['free_bytes'], _margin(elsewhere['total_bytes'])
-        left = free - need[choice['id']]
+        whole = None if self.current else next((x for x in self.manifest.current.get('maps', []) if x['available'] and x['kind'] == 'country'), None)
+        left = free - need[choice['id']] - _map_need(whole, ())      # Lastbook ES: the first run has all of Spain's map chosen already
         ai = bool(model and hw['ai']['fits'] and left >= model['size'] + margin)
         if elsewhere:
             name = elsewhere.get('name') or Path(elsewhere['path']).name or elsewhere['path']
@@ -1011,10 +1012,11 @@ class Setup:
         tracker = _Item(it)
         self._set(it, 'unpacking', bytes_done=0, bytes_total=mp['installed_bytes'])
         staged = work / 'unpack-map'
-        for path, _ in got:
-            install.check_zip(path, mp['installed_bytes'], install.map_member)
-        for path, _ in got:
-            lib = install.unpack(path, staged, mp['installed_bytes'], control, lambda d, t: tracker.progress(d, t, 'unpacking'), allowed=install.map_member)
+        with install.archives([path for path, _ in got], [f['kind'] for f in mp['files']]) as zips:
+            for z in zips:
+                install.check_zip(z, mp['installed_bytes'], install.map_member)
+            for z in zips:
+                lib = install.unpack(z, staged, mp['installed_bytes'], control, lambda d, t: tracker.progress(d, t, 'unpacking'), allowed=install.map_member)
         if install.map_name(lib) != mp['id']:
             raise install.Refused('unpack', f'The map file says it is {install.map_name(lib)}, not {mp["id"]}.')
         if plan['switch']:

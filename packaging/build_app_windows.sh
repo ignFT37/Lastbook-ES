@@ -82,8 +82,9 @@ PYCHECK
 "$PY" -I -B "$ROOTW\\packaging\\ship_app_files.py" "$OUT\\ship"
 # What setup can install, checked against engine/setup/manifest.validate and download.py's allowed hosts by release_manifest.py
 # Lastbook ES: MAPS_FROM is the folder tools/build_es_regions.py filled (regions.json and the community map zips), MAPS_BASE the address the
-# zips are published at (one release asset each). Their size and SHA-256 are pinned in the manifest the app carries.
-"$PY" -I -B "$ROOTW\\packaging\\release_manifest.py" --packs "$PACKS" ${SMALL_FROM:+--small-from "$SMALL_FROM"} ${MAPS_FROM:+--maps-from "$MAPS_FROM" --maps-base "${MAPS_BASE:?Set MAPS_BASE with MAPS_FROM}"} --out "$OUT\\ship\\setup\\manifest-v1.json"
+# zips are published at (one release asset each). Their size and SHA-256 are pinned in the manifest the app carries. SPAIN_MAP_FROM and
+# SPAIN_MAP_BASE: the same for the map of all of Spain when another release has it. OUT\manifest-v1.json is the manifest to publish.
+"$PY" -I -B "$ROOTW\\packaging\\release_manifest.py" --packs "$PACKS" ${SMALL_FROM:+--small-from "$SMALL_FROM"} ${MAPS_FROM:+--maps-from "$MAPS_FROM" --maps-base "${MAPS_BASE:?Set MAPS_BASE with MAPS_FROM}"} ${SPAIN_MAP_FROM:+--maps-from "$SPAIN_MAP_FROM" --maps-base "${SPAIN_MAP_BASE:?Set SPAIN_MAP_BASE with SPAIN_MAP_FROM}"} --publish-out "$OUT\\manifest-v1.json" --out "$OUT\\ship\\setup\\manifest-v1.json"
 
 # Release gate: setup's downloader must verify every allowed host through roots.pem alone, and refuse a site outside it.
 "$PY" -I -B "$ROOTW\\packaging\\check_tls_roots.py" || { echo "check_tls_roots.py failed: refresh engine/setup/roots.pem before shipping" >&2; exit 1; }

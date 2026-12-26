@@ -79,6 +79,9 @@ def validate(m, allowed=None):
                         and isinstance(f.get('sha256'), str) and SHA.match(f['sha256']) and _from(f.get('url'), LIBRARY_HOSTS, allowed)):
                     return None
                 files.append({'name': f['name'], 'url': f['url'], 'size': f['size'], 'sha256': f['sha256'], 'kind': f.get('kind') or 'zip'})
+            if key == 'maps' and any(f['kind'] != 'zip' for f in files) and not (
+                    len({f['name'].lower() for f in files}) == len(files) > 1 and all(f['kind'] == 'part' for f in files)):
+                continue      # Lastbook ES: zips, or one zip in parts (install.archives). Packed some other way, it is a later version's: not offered
             available = bool(x.get('available')) and bool(files) and all(f['size'] for f in files)
             if available and not _int(x.get('installed_bytes')):
                 return None

@@ -180,3 +180,13 @@ Built by setup-backend (2026-11-12):
 - `found[]` also lists a `Lastbook-Map-*.zip` already on this computer (`kind: "map"`); `use` on it starts the map job
   in manage mode, or is used by the next `start` in first-run setup.
 - Repair skips the map files when a `map-set.json` is present; those are checked against it instead.
+
+Lastbook ES: a map in parts (added 2026-12-26). GitHub Releases takes files under 2 GiB, and the map of all of Spain is one zip of 5.9 GB.
+- Its `files` are the zip cut into pieces, in order, each `"kind": "part"` with its own size and SHA-256. They are downloaded, resumed,
+  checked and found on the computer one by one, like any file of a map, and then read together as the one zip they are
+  (`install.archives`, `install.SplitZip`): nothing is joined on disk. Files are either all zips or all parts of one zip; an entry
+  packed any other way is left out of the list, and the rest of the list still counts.
+- `"kind": "country"` marks the map that has every region in it: the setup page puts it first and has it chosen, and with it installed
+  every region counts as included. `state.recommend.ai` leaves room for it in first-run setup.
+- Versions before 1.1.0 do not know parts, and they read the manifest of the latest release. The published manifest never lists a map
+  in parts; the app carries it in its own (`packaging/release_manifest.py --publish-out`).
