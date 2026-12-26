@@ -411,6 +411,12 @@ def main():
         print('setup: the staged switch:', note['error'], flush=True)
         if not note.get('again'):       # Lastbook ES: said to the person too, or a map that did not change looks like nothing happened
             show_error(note['error'])
+    if not given:       # Lastbook ES: this version's documents go into a library an earlier one installed; one named outright stays as it is
+        try:
+            from engine.setup import spain
+            spain.refresh(data)
+        except Exception as e:      # the library opens as it was, and the next start tries again
+            print('setup: the documents of Spain and Portugal were not brought up to date:', type(e).__name__, e, flush=True)
     if sys.platform == 'win32':
         import ctypes
         ctypes.windll.kernel32.SetErrorMode(0x0003)     # SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX: a crash here goes to nobody, and processes started from here inherit that

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Lastbook ES: put Spain's official emergency documents into a Lastbook library (a data folder).
+"""Lastbook ES: put Spain's and Portugal's official emergency documents into a Lastbook library (a data folder).
 
   python tools/es_library.py --data <data folder> --files <folder with the downloaded files> [--manifest FILE] [--dry-run]
 
-The manifest (default content/es/library-es.json) lists each document with: id (starting "es-"), file (its name in
+The manifest (default content/es/library-es.json) lists each document with: id (starting "es-", or "pt-" for Portugal), file (its name in
 --files, or in content/es/ for the pages written for Lastbook ES), kind ("pdf" or "html"), title, publisher, edition,
-collection, category (starting "spain", so the Spain shelf in server.py picks it up), source_url, final_url,
+collection, category (starting "spain" or "portugal", which is its shelf in server.py), source_url, final_url,
 retrieved_at and notes.
 
 Every run first takes out what the previous run put in (recorded in library-data/spain-addon.json), then adds the
@@ -97,10 +97,11 @@ def main():
     prepared, seen = [], set()
     for d in docs:
         did, kind = d['id'], d.get('kind', 'pdf')
-        if not did.startswith('es-') or did in seen:
+        if not did.startswith(('es-', 'pt-')) or did in seen:
             sys.exit(f'bad or repeated id: {did}')
-        if not d.get('category', '').startswith('spain'):
-            sys.exit(f'{did}: category must start with "spain"')
+        shelf = 'spain' if did.startswith('es-') else 'portugal'
+        if not d.get('category', '').startswith(shelf):
+            sys.exit(f'{did}: category must start with "{shelf}"')
         if kind not in ('pdf', 'html'):
             sys.exit(f'{did}: kind must be pdf or html')
         seen.add(did)

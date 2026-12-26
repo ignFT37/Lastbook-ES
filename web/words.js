@@ -71,6 +71,7 @@
     let m = cache.get(t);
     if (!m) {
       m = { hay: matcher([t.title, t.short, ...(t.keywords || [])].join(' ')),
+            own: t.abroad ? new Set(splitWords((t.keywords || []).join(' '))) : null,   // Lastbook ES: a guide for another country
             choices: (t.choices || []).filter(c => !c.goto).map(c => ({ c, has: matcher(c.label + ' ' + (c.hint || '')) })) };
       cache.set(t, m);
     }
@@ -85,7 +86,8 @@
       const s = words.filter(m.hay).length;
       let best = null, bs = 0;
       for (const { c, has } of m.choices) { const n = words.filter(has).length; if (n > bs) { bs = n; best = c } }
-      if (s || bs) out.push({ t, c: best, s: s + bs * 1.5 });
+      const away = m.own && !words.some(w => m.own.has(w)) ? 0.5 : 1;   // it only competes when the question names that country, in whole words
+      if (s || bs) out.push({ t, c: best, s: (s + bs * 1.5) * away });
     }
     out.sort((a, b) => b.s - a.s);
     return out.filter(o => o.s >= out[0]?.s * 0.6).slice(0, 3);

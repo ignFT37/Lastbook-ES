@@ -441,7 +441,9 @@ p{margin:.45em 0}
 .limits h2 svg{width:22px;height:22px;flex:none}
 .limits ul{margin:0;padding-left:20px}
 .limits li{margin:8px 0;line-height:1.45;font-size:15.5px}
-.limits .cite{font-size:13.5px;color:var(--ink3)}
+/* Lastbook ES: not the chat's numbered chip (.cite, further down), which has a fixed height: a long source name ran over the next warning */
+.limits .cite{display:inline;height:auto;min-width:0;padding:0;margin:0;background:none;font:inherit;font-size:13.5px;color:var(--ink3);vertical-align:baseline}
+.limits .cite:hover{background:none;color:var(--ink3)}
 .limits .cite a{color:inherit}
 .limits details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:750;font-size:15px;color:var(--stop)}
 .disagree{margin:16px 0;padding:14px 16px;border-radius:var(--r);background:var(--warn-bg);border:1px solid var(--warn-line);font-size:15.5px}

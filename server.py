@@ -105,8 +105,8 @@ def catalog():
 
 
 TRUST = [  # (pattern on publisher+collection, label shown to people, ranking weight)
-    # Lastbook ES: Spanish public bodies first (upstream's bare 'MIT' would otherwise take MITECO for a textbook)
-    (r'Ministerio|MITECO|Protecci[óo] Civil|AEMET|Generalitat|Xunta|Gobierno de|Consejo de Seguridad Nuclear|Instituto Geogr[áa]fico|Ayuntamiento|SAMUR|Direcci[óo]n General', 'Government guidance', 1.4),
+    # Lastbook ES: Spanish and Portuguese public bodies first (upstream's bare 'MIT' would otherwise take MITECO for a textbook)
+    (r'Ministerio|ANEPC|Prote[çc][ãa]o Civil|MITECO|Protecci[óo] Civil|AEMET|Generalitat|Xunta|Gobierno de|Consejo de Seguridad Nuclear|Instituto Geogr[áa]fico|Ayuntamiento|SAMUR|Direcci[óo]n General', 'Government guidance', 1.4),
     (r'World Health|WHO\b|ICRC|IFRC|Red Cross|Cruz Roja|Médecins|MSF|UNICEF|Sphere|St John Ambulance|CAWST', 'International health & humanitarian guidance', 1.5),
     (r'Hesperian|Where There Is No|Where Women|Book for Midwives|Community Guide to Environmental|Health Actions|Workers\' Guide', 'Hesperian community health guide', 1.45),
     (r'FEMA|Ready\.gov|CDC|Centers for Disease|EPA|Environmental Protection|NOAA|National Weather|USDA|Food Safety|National Park|USGS|Department|Agency|U\.S\.|US Army|Army|Navy|Census|NIOSH|OSHA|NASA|FAA|Cal OES|California|County of|City of', 'Government guidance', 1.4),
@@ -308,6 +308,27 @@ for _w, _alts in es_words.SYN.items():
     SYN[_w] += [a for a in _alts if a not in SYN[_w]]
 CLINICAL = re.compile(r'surg|clinical|district hospital|essential drugs|tuberculosis|obstetric|cholera epidemic|measles epidemic|anaesth|war surgery', re.I)
 GENERAL = re.compile(r'first aid|emergency|basic|household|home|beginner|guide|handbook|where there is no', re.I)
+
+
+@functools.lru_cache(maxsize=1)
+def abroad_words():
+    """Lastbook ES: the words that name the country of a guide marked "abroad", its keywords without accents."""
+    return {w for t in topics() if t.get('abroad') for k in t.get('keywords', []) for w in re.findall(r'\w{3,}', es_words._plain(k.lower()))}
+
+
+def abroad_weight(r, q):
+    """Lastbook ES: Portugal's documents go after the rest unless the question names Portugal, a town or a service of its own; then the
+    ones whose title is about the same thing go first. Someone in Spain must not get Portuguese phone numbers first, nor someone in
+    Lisbon the Spanish ones."""
+    if not r.get('category', '').startswith('portugal'):
+        return 1
+    words, names = set(re.findall(r'\w{3,}', es_words._plain(q.lower()))), abroad_words()
+    if not words & names:
+        return 0.3
+    one = lambda ws: {re.sub(r'(es|s)$', '', w) for w in ws if w not in names and w not in STOP}      # telefonos, telefono
+    return 2 if one(words) & one(re.findall(r'\w{3,}', es_words._plain(r.get('title', '').lower()))) else 1.1
+
+
 KIND_FILTERS = {'read': ('pdf', 'html', 'pptx'), 'video': ('video', 'transcript'), 'all': None}
 
 
@@ -403,6 +424,7 @@ def find(q, kind='all', limit=30):
             s *= 0.5
         if CLINICAL.search(r['title'] + ' ' + r.get('collection', '')) and not CLINICAL.search(q):
             s *= 0.6  # written for surgeons/clinicians; still found, but after general guidance
+        s *= abroad_weight(r, q)
         if re.search(r'^index$|front matter|table of contents|credits|^contents', clean_title(r), re.I):
             s *= 0.3  # index pages match everything but rarely answer anything
         if GENERAL.search(r['title']):
@@ -426,6 +448,7 @@ def clean_snip(s):
 # ------------------------------------------------------------------ shelves ----
 SHELVES = [
     ('spain', 'Spain: emergencies & civil protection', r'^spain'),   # Lastbook ES: first, so spain-* categories land here
+    ('portugal', 'Portugal: emergencies & civil protection', r'^portugal'),
     ('health', 'Health & first aid', r'medic|first-aid|care|health|dent|mental|obstet|midwi|clinic|surg'),
     ('water', 'Water & sanitation', r'water|rain|sanit|wash|hygien'),
     ('food', 'Food: growing, keeping & cooking', r'agri|food|seed|crop|garden(?!-power)|livestock|dairy|ferment|bee|farm|soil|grow|irrigat|oil-crop|grain'),

@@ -46,6 +46,10 @@ automatically from `catalog.json` — do not copy them into the topic file.
 }
 ```
 
+`"abroad": true` (Lastbook ES) marks a guide for another country: it ranks with the others only when the
+question has one of its `keywords`, as a whole word; otherwise it goes after them, and so do that country's documents
+(`abroad_weight` in `server.py`). Keep those keywords to words that name the place or its services.
+
 Rules
 - Every `doc` must be a real catalog id (not a `metadata-video-*` id). `page` is the PDF *file* page (1-based) as used by
   `libq.py page`; omit it for html/video/whole-document references. Verify each page by reading it.

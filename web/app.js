@@ -112,7 +112,7 @@ async function topics() {
   return TOPICS;
 }
 const topicById = id => (TOPICS || []).find(t => t.id === id);
-const NOW_ORDER = ['hurt', 'water', 'power', 'food', 'shelter', 'sanitation', 'disaster', 'comms'];
+const NOW_ORDER = ['hurt', 'water', 'power', 'food', 'shelter', 'sanitation', 'disaster', 'comms', 'spain', 'portugal'];
 const LEARN_ORDER = ['grow', 'preserve', 'health', 'repair', 'energy', 'land'];
 const nowTopics = () => NOW_ORDER.map(topicById).filter(Boolean).concat((TOPICS || []).filter(t => t.mode === 'now' && !NOW_ORDER.includes(t.id)));
 const learnTopics = () => LEARN_ORDER.map(topicById).filter(Boolean).concat((TOPICS || []).filter(t => t.mode === 'learn' && !LEARN_ORDER.includes(t.id)));

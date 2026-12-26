@@ -1663,6 +1663,89 @@ class SpainLibrary(unittest.TestCase):
         self.assertEqual(self.spain.add_library(self.lib, self.tmp / 'nothing-here'), 0)
         self.assertEqual(len(self.load('library-data/catalog.json')), 1)
 
+    def next_version(self, keep=True):
+        """The add-on of a later version of the app: the guide with another text (or without it) and a new sheet for Portugal."""
+        page = b'<p>ficha</p>'
+        (self.add / 'documents/spain/ficha.html').write_bytes(page)
+        (self.add / 'text/pt-ficha.txt').write_text('cheias en Portugal', encoding='utf-8')
+        sheet = {'id': 'pt-ficha', 'title': 'Ficha', 'kind': 'html', 'collection': 'Portugal', 'category': 'portugal-alerts', 'path': 'documents/spain/ficha.html',
+                 'bytes': len(page), 'sha256': sha(page), 'text_path': 'text/pt-ficha.txt'}
+        pdf = b'%PDF-1.4 another edition'
+        (self.add / 'documents/spain/guia.pdf').write_bytes(pdf)
+        (self.add / 'text/es-guia.txt').write_text('riadas en la casa', encoding='utf-8')
+        guide = {**self.rec, 'bytes': len(pdf), 'sha256': sha(pdf), 'pages': 1}
+        added = {'resources': 2, 'pdfs': 1, 'pdf_pages': 1, 'web_pages': 1, 'document_bytes': len(pdf) + len(page), 'counts.pdf': 1, 'counts.html': 1}
+        if not keep:
+            added = {'resources': 1, 'web_pages': 1, 'document_bytes': len(page), 'counts.html': 1}
+        (self.add / 'spain-library.json').write_text(json.dumps({'version': 1, 'records': ([guide] if keep else []) + [sheet], 'added': added}))
+
+    def found(self, word):
+        db = sqlite3.connect(self.lib / 'library-data/search.sqlite')
+        try:
+            return db.execute('SELECT doc_id FROM pages WHERE pages MATCH ?', (word,)).fetchall()
+        finally:
+            db.close()
+
+    def manifest_is_true(self):
+        for l in (self.lib / 'pack-manifest.tsv').read_text(encoding='utf-8').splitlines()[1:]:
+            rel, size, digest = l.split('\t')[:3]
+            f = self.lib / rel
+            self.assertEqual((int(size), digest), (f.stat().st_size, sha(f.read_bytes())), rel)
+
+    def test_an_installed_library_gets_the_documents_of_a_later_version(self):
+        self.spain.add_library(self.lib, self.add)
+        self.assertEqual(self.spain.refresh(self.lib, self.add), 0)            # the same version: nothing to do
+        self.next_version()
+        self.assertEqual(self.spain.refresh(self.lib, self.add), 2)
+        self.assertEqual([r['id'] for r in self.load('library-data/catalog.json')], ['doc-1', 'es-guia', 'pt-ficha'])
+        self.assertEqual((self.found('inundaciones'), self.found('riadas'), self.found('cheias'), self.found('water')),
+                         ([], [('es-guia',)], [('pt-ficha',)], [('doc-1',)]))
+        self.assertEqual((self.lib / 'library-data/documents/spain/guia.pdf').read_bytes(), b'%PDF-1.4 another edition')
+        summary, pack = self.load('library-data/summary.json'), self.load('pack.json')
+        self.assertEqual((summary['resources'], summary['pdfs'], summary['pdf_pages'], summary['web_pages']), (7, 3, 1, 1))
+        self.assertEqual((pack['add_ons'], pack['counts']), (['spain'], {'pdf': 3, 'html': 2}))
+        self.manifest_is_true()
+        self.assertEqual(self.spain.refresh(self.lib, self.add), 0)            # and only once
+
+    def test_a_document_no_longer_carried_comes_out(self):
+        self.spain.add_library(self.lib, self.add)
+        self.next_version(keep=False)
+        self.assertEqual(self.spain.refresh(self.lib, self.add), 2)
+        self.assertEqual([r['id'] for r in self.load('library-data/catalog.json')], ['doc-1', 'pt-ficha'])
+        self.assertFalse((self.lib / 'library-data/documents/spain/guia.pdf').exists())
+        self.assertEqual((self.found('inundaciones'), self.found('riadas')), ([], []))
+        self.assertEqual(self.load('library-data/summary.json')['resources'], 6)
+        self.manifest_is_true()
+
+    def test_a_refresh_cut_short_is_done_again(self):
+        self.spain.add_library(self.lib, self.add)
+        self.next_version()
+        save, self.spain._save = self.spain._save, None                          # stops after the search index, before the catalog
+        try:
+            with self.assertRaises(TypeError):
+                self.spain.refresh(self.lib, self.add)
+        finally:
+            self.spain._save = save
+        self.assertEqual(self.spain.refresh(self.lib, self.add), 2)
+        self.assertEqual((self.found('riadas'), self.found('cheias')), ([('es-guia',)], [('pt-ficha',)]))      # once each
+        self.manifest_is_true()
+
+    def test_a_library_without_the_add_on_is_not_touched(self):
+        before = (self.lib / 'library-data/catalog.json').read_bytes()
+        self.assertEqual(self.spain.refresh(self.lib, self.add), 0)
+        self.assertEqual((self.lib / 'library-data/catalog.json').read_bytes(), before)
+        self.assertFalse((self.lib / 'library-data/documents').exists())
+
+    def test_a_damaged_later_version_changes_nothing(self):
+        self.spain.add_library(self.lib, self.add)
+        self.next_version()
+        (self.add / 'documents/spain/ficha.html').write_bytes(b'<p>otra</p>')
+        with self.assertRaises(ValueError):
+            self.spain.refresh(self.lib, self.add)
+        self.assertEqual([r['id'] for r in self.load('library-data/catalog.json')], ['doc-1', 'es-guia'])
+        self.assertEqual(self.found('inundaciones'), [('es-guia',)])
+        self.manifest_is_true()
+
 
 class AddressIndexes(Maps):
     def address_manifest(self, wrong_path=False):

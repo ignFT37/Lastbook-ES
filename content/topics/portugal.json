@@ -1,0 +1,166 @@
+{
+ "id": "portugal",
+ "mode": "now",
+ "abroad": true,
+ "title": "Emergencias en Portugal (112)",
+ "short": "112, SNS 24, avisos por SMS y las guías oficiales portuguesas",
+ "intro": "Para cuando estés en Portugal: a quién llamar, qué significan los avisos y qué recomienda la Protección Civil portuguesa (ANEPC) ante inundaciones, incendios, calor, temporales, terremotos o un apagón. Los documentos oficiales están en portugués; las fichas de teléfonos y de avisos, en castellano. El teléfono de emergencias es el 112, como en España.",
+ "keywords": ["portugal", "portugués", "portuguesa", "portugueses", "portuguesas", "portuguese", "lisboa", "lisbon", "oporto", "porto",
+  "algarve", "alentejo", "coimbra", "braga", "aveiro", "évora", "setúbal", "sintra", "cascais", "nazaré", "anepc", "prociv", "avisoprociv",
+  "ipma", "sns 24", "sns24", "inem", "ciav", "antivenenos", "bombeiros", "gnr", "psp", "consulado", "cheias", "barragem", "barragens",
+  "apagão", "aldeia"],
+ "choices": [
+  {
+   "id": "llamar",
+   "label": "Necesito ayuda: ¿a qué número llamo?",
+   "hint": "112, SNS 24, intoxicaciones, emergencias en el mar, consulados de España",
+   "read": [
+    {"doc": "pt-telefonos-emergencia",
+     "label": "Teléfonos de emergencia en Portugal",
+     "note": "El 112 y los demás números (SNS 24, antivenenos, salvamento marítimo, violencia doméstica, prevención del suicidio y consulados de España), con su fuente oficial y qué decir al llamar."},
+    {"doc": "es-primeros-auxilios-samur", "page": 4,
+     "label": "Cómo actuar ante una emergencia",
+     "note": "SAMUR-Protección Civil, en castellano: mantener la calma, protegerse y proteger al accidentado y esperar a los equipos de rescate si el lugar no es seguro."}
+   ]
+  },
+  {
+   "id": "aviso",
+   "label": "Me ha llegado un SMS de AvisoPROCIV o hay un aviso del IPMA",
+   "hint": "SMS oficial en el móvil, colores del IPMA, sirenas en la costa o junto a una presa",
+   "read": [
+    {"doc": "pt-avisos",
+     "label": "Los avisos en Portugal, explicados",
+     "note": "Ficha en castellano: cómo reconocer el SMS oficial, qué significan los colores del IPMA, las sirenas y lo que está prohibido los días de mucho peligro de incendio."},
+    {"doc": "pt-aviso-sms-anepc",
+     "label": "El aviso por SMS, según la ANEPC",
+     "note": "Página oficial, en portugués: quién lo envía, quién lo recibe (también los móviles extranjeros), el remitente y por qué se usa poco."}
+   ]
+  },
+  {
+   "id": "inundacion",
+   "label": "Lluvias fuertes o inundación",
+   "hint": "Cheias, ríos crecidos, calles inundadas, coche, rotura de una presa (barragem)",
+   "read": [
+    {"doc": "pt-cheias-anepc-2026",
+     "label": "Medidas de la ANEPC ante una crecida",
+     "note": "Aviso de febrero de 2026, en portugués: no cruzar zonas inundadas, alejarse de ríos y costa, dónde no aparcar y cómo conducir."},
+    {"doc": "pt-temporal-anepc-2026",
+     "label": "Lluvia intensa y viento a la vez",
+     "note": "Medidas de noviembre de 2026 por la borrasca Charles, en portugués: ríos, garajes, árboles, objetos sueltos, ventanas y conducción."},
+    {"doc": "pt-barragens-anepc",
+     "label": "Si puede romperse una presa",
+     "note": "Qué hacer antes, durante y después, en portugués: señales de aviso, puntos de encuentro, evacuación y vuelta a casa."}
+   ]
+  },
+  {
+   "id": "incendio",
+   "label": "Incendio forestal cerca",
+   "hint": "Fuego que se acerca, evacuación, quedarse en casa, humo, barbacoas prohibidas",
+   "read": [
+    {"doc": "pt-incendio-aldeia-segura", "page": 1,
+     "label": "Si estás cerca de un incendio",
+     "note": "Folleto oficial Aldeia Segura, en portugués: avisar al 112, evitar el humo, protegerse del calor y no estorbar a los bomberos."},
+    {"doc": "pt-incendio-aldeia-segura", "page": 2,
+     "label": "Si el fuego llega a la casa, si evacúas o si te rodea",
+     "note": "Qué hacer si el incendio se acerca, si hay que encerrarse en casa, al evacuar y si quedas cercado, y qué llevar en la mochila."},
+    {"doc": "pt-incendio-proibido-anepc-2026",
+     "label": "Lo que está prohibido con mucho peligro de incendio",
+     "note": "Los días de peligro «muito elevado» o «máximo», en portugués: hogueras, barbacoas fuera de los sitios señalados, fumar en el campo y otras."}
+   ]
+  },
+  {
+   "id": "calor",
+   "label": "Ola de calor",
+   "hint": "Temperaturas muy altas, personas mayores, niños, playa",
+   "read": [
+    {"doc": "pt-calor-anepc",
+     "label": "Medidas de la ANEPC ante el calor",
+     "note": "Lista corta, en portugués: sitios frescos, beber sin esperar a tener sed, evitar el sol de 11 a 17 horas y no quedarse en el coche."},
+    {"doc": "es-calor-sanidad-2025", "page": 48,
+     "label": "Recomendaciones del Ministerio de Sanidad",
+     "note": "Las del plan nacional español, en castellano: beber agua a menudo, evitar el alcohol y vigilar a los más vulnerables."}
+   ]
+  },
+  {
+   "id": "temporal",
+   "label": "Viento, temporal en la costa o frío intenso",
+   "hint": "Rachas fuertes, olas, árboles caídos, nieve, brasero o estufa",
+   "read": [
+    {"doc": "pt-temporal-anepc-2026",
+     "label": "Viento fuerte y mala mar",
+     "note": "Medidas de noviembre de 2026, en portugués: cerrar persianas, sujetar lo que pueda volar y alejarse de playas, acantilados y espigones."},
+    {"doc": "pt-frio-anepc-2026",
+     "label": "Frío: recomendaciones generales",
+     "note": "De noviembre de 2026, en portugués: abrigo, comida, viajes en coche y el peligro del monóxido de carbono de braseros y estufas."}
+   ]
+  },
+  {
+   "id": "terremoto",
+   "label": "Terremoto o tsunami",
+   "hint": "Temblor de tierra, el mar se retira, estás en la playa",
+   "read": [
+    {"doc": "pt-sismos-anepc-2018", "page": 3,
+     "label": "Durante y después de un terremoto",
+     "note": "Folleto de la ANEPC, en portugués: agacharse, protegerse y esperar; qué hacer en casa, en la calle o en el coche, y después."},
+    {"doc": "pt-tsunami-anepc",
+     "label": "Las señales de un tsunami y a dónde ir",
+     "note": "En portugués: los tres avisos naturales, el poco tiempo que puede haber y buscar un punto alto, mejor a pie."}
+   ]
+  },
+  {
+   "id": "apagon",
+   "label": "Apagón o corte de luz",
+   "hint": "Sin electricidad, móvil sin batería, información fiable",
+   "read": [
+    {"doc": "pt-apagao-anepc-2025",
+     "label": "Lo que pidió la ANEPC en el apagón de 2025",
+     "note": "Nota del 28 de abril de 2025, en portugués: seguir a las autoridades, reducir la velocidad, evitar viajes e informarse por canales oficiales."},
+    {"doc": "pt-sismos-anepc-2018", "page": 4,
+     "label": "El kit de emergencia",
+     "note": "Lista de la ANEPC, en portugués: agua, comida, medicinas, radio, linterna, batería externa, copias de documentos y dinero."}
+   ]
+  }
+ ],
+ "limits": [
+  {"text": "No cruces zonas inundadas: el agua puede arrastrarte o tapar agujeros y alcantarillas abiertas.", "doc": "pt-cheias-anepc-2026"},
+  {"text": "En un terremoto, no te precipites a las escaleras ni uses nunca el ascensor.", "doc": "pt-sismos-anepc-2018", "page": 3},
+  {"text": "Un terremoto muy fuerte o largo, el mar que se retira de golpe o un ruido fuerte que viene del mar pueden anunciar un tsunami: busca un punto alto.", "doc": "pt-tsunami-anepc"},
+  {"text": "Si te evacúan por un incendio, no pierdas tiempo recogiendo cosas ni vuelvas atrás.", "doc": "pt-incendio-aldeia-segura", "page": 2},
+  {"text": "El SMS oficial llega siempre del remitente AvisoPROCIV: no hagas caso de remitentes parecidos.", "doc": "pt-aviso-sms-anepc"}
+ ],
+ "prepare": [
+  {"doc": "pt-telefonos-emergencia",
+   "label": "Guarda los teléfonos antes de viajar",
+   "note": "Los números portugueses y los de emergencia consular de España en Lisboa y Oporto."},
+  {"doc": "pt-avisos",
+   "label": "Aprende a reconocer los avisos",
+   "note": "El remitente del SMS oficial, los colores del IPMA y las sirenas de la costa y de las presas, en castellano."},
+  {"doc": "pt-sismos-anepc-2018", "page": 2,
+   "label": "Preparar la casa y a la familia para un terremoto",
+   "note": "En portugués: punto de encuentro, muebles fijados a la pared, sitios seguros y reserva de agua y comida."},
+  {"doc": "pt-sismos-anepc-2018", "page": 4,
+   "label": "Qué llevar en el kit de emergencia",
+   "note": "La lista de la ANEPC y siete pasos para organizarse, en portugués."},
+  {"doc": "pt-incendio-aldeia-segura", "page": 1,
+   "label": "Antes de alojarte en una zona de incendios",
+   "note": "En portugués: informarse de los caminos de evacuación y de los lugares de abrigo o refugio de la zona."},
+  {"doc": "pt-barragens-anepc",
+   "label": "Si te alojas aguas abajo de una presa",
+   "note": "En portugués: preguntar por la zona inundable, las señales de aviso, los caminos y los puntos altos cercanos."}
+ ],
+ "learn": [
+  {"doc": "pt-sismos-anepc-2018",
+   "label": "Sismos: prepare-se e proteja-se",
+   "note": "Folleto completo de la ANEPC y los aseguradores portugueses (2018): antes, durante y después de un terremoto."},
+  {"doc": "pt-incendio-aldeia-segura",
+   "label": "Aldeia Segura, Pessoas Seguras",
+   "note": "Folleto completo del programa portugués de protección de las personas ante los incendios."},
+  {"doc": "es-terremoto-tsunami-ign",
+   "label": "Terremotos y tsunamis, en castellano",
+   "note": "Folleto del IGN español, con las señales de un tsunami y cómo protegerse."},
+  {"doc": "es-primeros-auxilios-samur",
+   "label": "Primeros auxilios, en castellano",
+   "note": "Guía completa de SAMUR-Protección Civil para la población. Edición antigua: cita las guías de RCP de 2010."}
+ ],
+ "related": ["spain", "disaster", "hurt", "comms"]
+}

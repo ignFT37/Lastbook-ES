@@ -11,7 +11,8 @@
 
 People get it with `LastbookES-<version>-Setup.exe` (step 7 below).
 
-Spain's own documents (`derived/spain-library`) travel inside the app: setup puts them into every library it installs
+Spain's and Portugal's own documents (`derived/spain-library`) travel inside the app: setup puts them into every library it installs,
+and a library installed by an earlier version gets them the next time the app starts
 (`engine/setup/spain.py`). Setup reaches only the hosts in `engine/setup/download.py`: the official site, Hugging Face, `github.com`
 and the two hosts GitHub redirects release downloads to. `engine/setup/roots.pem` holds the only certificates it trusts.
 

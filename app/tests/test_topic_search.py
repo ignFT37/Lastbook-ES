@@ -114,9 +114,17 @@ TOPS = sorted({*SAME_AS, *SAME_AS.values(), *SAME_GUIDE, *SAME_GUIDE.values(), *
 OWN = {'id': 'own', 'title': 'Agua potable', 'short': 'Hervir el agua', 'keywords': ['水'], 'choices': []}
 RANK_OWN = [['agua', [OWN]], ['水', [OWN]], ['hervir', [OWN]]]
 
+# Lastbook ES: Portugal's guide ("abroad") goes ahead of Spain's only when the question names Portugal or something of its own.
+ABROAD = {
+    'terremoto': 'spain', 'inundación': 'spain', 'incendio': 'spain', 'aviso del tiempo': 'spain', 'a quién llamar en una emergencia': 'spain',
+    'ola de calor': 'spain', 'apagón': 'spain', 'protección civil': 'spain', 'aviso por lluvia': 'spain', 'zona segura inundación': 'spain',
+    'terremoto portugal': 'portugal', 'incendio en el Algarve': 'portugal', 'a quién llamar en Lisboa': 'portugal', 'cheias': 'portugal',
+    'SNS 24': 'portugal', 'consulado': 'portugal', 'barragem': 'portugal', 'AvisoPROCIV': 'portugal', 'Évora incendio': 'portugal',
+}
+
 CASES = {
     'stop': QSTOP, 'fold': list(FOLD), 'match': [m[:2] for m in MATCH], 'rank': ENGLISH, 'topics': TOPICS,
-    'rankOwn': RANK_OWN,
+    'rankOwn': RANK_OWN + [[q, TOPICS] for q in ABROAD],
     'words': list(WORDS_BOTH) + ['怎么净化水', '水をきれいにする方法',
                                  '물 끓이기', 'น้ำ'],
     'tops': TOPS,
@@ -196,7 +204,13 @@ class TopicSearch(unittest.TestCase):
 
     def test_rank_non_english_topic(self):
         for r in self.modes:
-            self.assertEqual([ok(e) for e in r['rankOwn']], [[['own', None]]] * 3)
+            self.assertEqual([ok(e) for e in r['rankOwn']][:3], [[['own', None]]] * 3)
+
+    def test_a_guide_for_another_country_waits_to_be_named(self):
+        for r in self.modes:
+            for (q, first), out in zip(ABROAD.items(), [ok(e) for e in r['rankOwn']][3:]):
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(out[0][0], first)
 
     def test_english_ranks_as_before(self):
         for r in self.modes:
@@ -219,6 +233,24 @@ class TopicSearch(unittest.TestCase):
             for q, first in [*FIRST.items(), *UNDISTURBED.items()]:
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertEqual(top[q][0], first)
+
+
+class DocumentsAbroad(unittest.TestCase):
+    """Lastbook ES: Portugal's documents, its phone numbers among them, go after the rest unless the question names Portugal, and then first."""
+
+    def test_only_when_named(self):
+        import server
+        pt, es = {'category': 'portugal-alerts', 'title': 'Teléfonos de emergencia en Portugal'}, {'category': 'spain-alerts', 'title': 'Teléfonos de emergencia'}
+        for q in ('teléfonos de emergencia', '¿por qué hay un aviso?', 'zona segura', 'ola de calor'):
+            self.assertLess(server.abroad_weight(pt, q), 1, q)
+            self.assertEqual(server.abroad_weight(es, q), 1, q)
+        for q in ('teléfonos de emergencia en Portugal', 'Estoy en LISBOA', 'incendio, Évora', 'cheias', 'SNS 24', 'apagão'):
+            self.assertGreater(server.abroad_weight(pt, q), 1, q)
+            self.assertEqual(server.abroad_weight(es, q), 1, q)
+        self.assertEqual(server.abroad_weight({}, 'ola de calor'), 1)
+        flood = {'category': 'portugal-civil-protection', 'title': 'Cheias: medidas preventivas (inundación en Portugal)'}
+        self.assertGreater(server.abroad_weight(flood, 'inundaciones en Oporto'), server.abroad_weight(pt, 'inundaciones en Oporto'))   # what it is about
+        self.assertGreater(server.abroad_weight(pt, 'teléfono de emergencia en Oporto'), server.abroad_weight(flood, 'teléfono de emergencia en Oporto'))
 
 
 if __name__ == '__main__':
