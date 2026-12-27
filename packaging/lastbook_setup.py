@@ -1,10 +1,10 @@
-"""Lastbook ES's Windows installer and uninstaller: one program, built twice by packaging/build_setup_windows.sh.
+"""Lastbook ES-PT's Windows installer and uninstaller: one program, built twice by packaging/build_setup_windows.sh.
 
   LastbookES-<version>-Setup.exe  carries app.zip (the app folder, the uninstall build of this program and the icon) and installs it
                                   for this user only, with no administrator prompt.
-  Uninstall Lastbook ES.exe       the same program without app.zip. It sits in the install folder and Apps & features runs it.
+  Uninstall Lastbook ES-PT.exe       the same program without app.zip. It sits in the install folder and Apps & features runs it.
 
-Switches: /S quiet; /uninstall; /uninstall /S. Exit codes: 0 done, 1 failed, 2 Lastbook ES is open, 3 cancelled.
+Switches: /S quiet; /uninstall; /uninstall /S. Exit codes: 0 done, 1 failed, 2 Lastbook ES-PT is open, 3 cancelled.
 
 Everything goes inside this user's profile: the program in %LOCALAPPDATA%\\Programs\\LastbookES, a Start menu shortcut, an optional
 desktop shortcut, and one registry key under HKCU for Apps & features. Nothing reaches the network. Uninstalling removes exactly what
@@ -23,11 +23,13 @@ import winreg
 import zipfile
 from pathlib import Path
 
-VERSION = '1.2.2'                   # Lastbook ES's own version (the release tag): About's update check reads this fork's releases
-NAME = 'LastbookES'                 # the install folder and the Apps & features key (the official app's are 'Lastbook')
-TITLE = 'Lastbook ES'               # what the person reads: windows, shortcuts, Apps & features
+VERSION = '1.2.3'                   # Lastbook ES's own version (the release tag): About's update check reads this fork's releases
+NAME = 'LastbookES'                 # the install folder and the Apps & features key (the official app's are 'Lastbook'). Not renamed with the app: an update would not find them
+TITLE = 'Lastbook ES-PT'            # what the person reads: windows, shortcuts, Apps & features
+OLD_TITLES = ('Lastbook ES',)       # its name up to 1.2.2: an update takes away the shortcuts that have it
+SETUP_NAME = 'Lastbook-ES-PT'       # the installer's file is <this>-<version>-Setup.exe
 APP_EXE = 'LastbookES.exe'
-UNINSTALLER = 'Uninstall Lastbook ES.exe'
+UNINSTALLER = 'Uninstall Lastbook ES-PT.exe'
 ICON = 'Lastbook.ico'
 MANIFEST = 'installed-files.txt'
 KEY = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\LastbookES'
@@ -62,14 +64,19 @@ def install_dir():
     return Path(local) / 'Programs' / NAME
 
 
-def start_menu_link():
+def start_menu_link(title=TITLE):
     programs = known_folder(0xA77F5D77, 0x2E2B, 0x44C3, (0xA6, 0xA2, 0xAB, 0xA6, 0x01, 0x05, 0x4A, 0x51))    # FOLDERID_Programs
-    return (programs or Path(os.environ['APPDATA']) / 'Microsoft' / 'Windows' / 'Start Menu' / 'Programs') / f'{TITLE}.lnk'
+    return (programs or Path(os.environ['APPDATA']) / 'Microsoft' / 'Windows' / 'Start Menu' / 'Programs') / f'{title}.lnk'
 
 
-def desktop_link():
+def desktop_link(title=TITLE):
     desktop = known_folder(0xB4BFCC3A, 0xDB2C, 0x424C, (0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41))    # FOLDERID_Desktop
-    return (desktop or Path.home() / 'Desktop') / f'{TITLE}.lnk'
+    return (desktop or Path.home() / 'Desktop') / f'{title}.lnk'
+
+
+def with_old_names(link):
+    """That shortcut, under the app's name and under the ones it had."""
+    return [link(t) for t in (TITLE, *OLD_TITLES)]
 
 
 def payload():
@@ -140,7 +147,7 @@ def remove_installed(d, keep=None):
     """Removes what the manifest in d lists, then folders left empty. Anything else in d stays. The manifest is only a list:
     a name outside the install folder, or a link other than the two this installer makes, is skipped (audit W3)."""
     files, links = read_manifest(d)
-    ours = {str(start_menu_link()).lower(), str(desktop_link()).lower()}
+    ours = {str(l).lower() for l in with_old_names(start_menu_link) + with_old_names(desktop_link)}
     for link in links:
         if str(link).lower() in ours and link.suffix.lower() == '.lnk':
             link.unlink(missing_ok=True)
@@ -240,7 +247,8 @@ def uninstall():
     inside = me is not None and me.parent == d.resolve()
     unregister()
     remove_installed(d, keep=me if inside else None)
-    start_menu_link().unlink(missing_ok=True)    # also when the manifest was lost
+    for link in with_old_names(start_menu_link):    # also when the manifest was lost
+        link.unlink(missing_ok=True)
     if inside:    # a running program cannot delete itself: a hidden PowerShell does it once this one has exited
         e = dict(os.environ, LB_WAIT=str(os.getppid()), LB_FILE=str(me), LB_DIR=str(d))
         args = [str(POWERSHELL), '-NoProfile', '-NonInteractive', '-Command', REMOVE_LATER]
@@ -334,7 +342,7 @@ def run_window():
         where_head = label('Install folder', 28, 100, 444, 18, colour=quiet)
         where = label(str(install_dir()), 28, 120, 444, 20)
         desk = F.CheckBox()
-        desk.Text, desk.Checked, desk.ForeColor = 'Add a desktop shortcut', desktop_link().exists(), ink    # an update keeps the shortcut the person has
+        desk.Text, desk.Checked, desk.ForeColor = 'Add a desktop shortcut', any(l.exists() for l in with_old_names(desktop_link)), ink    # an update keeps the shortcut the person has
         add(desk, 28, 152, 300, 24)
         bar = F.Panel()     # drawn in the window's own colours: the system progress bar stays light on a dark window
         bar.BackColor, bar.Visible = track, False

@@ -253,8 +253,8 @@ class Allowlist(unittest.TestCase):
             self.assertTrue(download.host_allowed(h), h)
         for h in ('raw.githubusercontent.com', 'gist.github.com', 'api.github.com', 'githubusercontent.com', 'evilgithub.com', 'github.com.evil.com'):
             self.assertFalse(download.host_allowed(h), h)
-        self.assertTrue(download.url_allowed('https://github.com/ignFT37/Lastbook-ES/releases/download/v1.0.0/Lastbook-Map-ES-RI.zip'))
-        self.assertFalse(download.url_allowed('http://github.com/ignFT37/Lastbook-ES/releases/download/v1.0.0/Lastbook-Map-ES-RI.zip'))
+        self.assertTrue(download.url_allowed('https://github.com/ignFT37/Lastbook-ES-PT/releases/download/v1.0.0/Lastbook-Map-ES-RI.zip'))
+        self.assertFalse(download.url_allowed('http://github.com/ignFT37/Lastbook-ES-PT/releases/download/v1.0.0/Lastbook-Map-ES-RI.zip'))
         self.assertFalse(download.url_allowed('https://github.com:8443/x'))
 
     def test_map_hosts_in_the_product(self):
@@ -262,7 +262,7 @@ class Allowlist(unittest.TestCase):
         def entry(url):
             return {'version': 1, 'maps': [{'id': 'ES-RI', 'available': True, 'installed_bytes': 5,
                                             'files': [{'name': 'Lastbook-Map-ES-RI.zip', 'url': url, 'size': 1, 'sha256': '0' * 64}]}], 'packs': [], 'models': []}
-        self.assertIsNotNone(manifest.validate(entry('https://github.com/ignFT37/Lastbook-ES/releases/download/v1.0.0/Lastbook-Map-ES-RI.zip')))
+        self.assertIsNotNone(manifest.validate(entry('https://github.com/ignFT37/Lastbook-ES-PT/releases/download/v1.0.0/Lastbook-Map-ES-RI.zip')))
         self.assertIsNotNone(manifest.validate(entry('https://downloads.lastbook.org/maps/Lastbook-Map-ES-RI.zip')))
         self.assertIsNone(manifest.validate(entry('https://release-assets.githubusercontent.com/x')))     # reached by redirect, never named
         self.assertIsNone(manifest.validate(entry('https://evil.com/Lastbook-Map-ES-RI.zip')))
@@ -1540,7 +1540,7 @@ class ReleaseManifest(unittest.TestCase):
     def test_maps_from_two_releases_and_the_published_copy(self):
         tmp = shorttemp.mkdtemp('lastbook-manifest-')
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
-        rel = 'https://github.com/ignFT37/Lastbook-ES/releases/download'
+        rel = 'https://github.com/ignFT37/Lastbook-ES-PT/releases/download'
 
         def folder(name, mid, kind, *files):
             (tmp / name).mkdir()

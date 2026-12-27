@@ -1,18 +1,18 @@
 #!/bin/bash
-# <NAME>-<version>-Setup.exe from a built app folder: per-user, no administrator prompt. Run in Git Bash on Windows:
+# <SETUP_NAME>-<version>-Setup.exe from a built app folder: per-user, no administrator prompt. Run in Git Bash on Windows:
 #
 #   PY=/c/path/to/python.exe DIST='C:\path\to\dist\LastbookES' OUT='C:\path\to\output' CLANG='C:\path\to\llvm-mingw\bin\clang.exe' \
 #   bash packaging/build_setup_windows.sh
 #
 # PY    The same CPython 3.14 as build_app_windows.sh (PyInstaller and pythonnet installed). Nothing is installed or downloaded.
 # DIST  The app folder that build_app_windows.sh made (Lastbook ES: dist\LastbookES, with LastbookES.exe).
-# OUT   Build output. The installer lands at OUT\<NAME>-<version>-Setup.exe.
+# OUT   Build output. The installer lands at OUT\<SETUP_NAME>-<version>-Setup.exe.
 # CLANG llvm-mingw's clang.exe (the toolchain of packaging/llm/build_llm_windows.sh), for the front in packaging/setup_stub/.
 # SIGNTOOL, SIGNING_DLIB, SIGNING_METADATA optionally enable Azure Artifact Signing.
 # Set all three to Windows paths. The metadata file names the signing account and certificate profile.
 #
 # Lastbook ES: the names (NAME, TITLE, APP_EXE, UNINSTALLER, ICON) and VERSION are read from lastbook_setup.py, so this script, the
-# installer and its front always agree: LastbookES-<version>-Setup.exe installs LastbookES.exe in %LOCALAPPDATA%\Programs\LastbookES.
+# installer and its front always agree: Lastbook-ES-PT-<version>-Setup.exe installs LastbookES.exe in %LOCALAPPDATA%\Programs\LastbookES.
 #
 # Steps: the icon, the uninstaller (lastbook_setup.py without a payload), app.zip (the app folder, the uninstaller and the icon),
 # then the installer (the same program with app.zip inside). The network and other unused modules are left out of both programs.
@@ -26,12 +26,12 @@ const() {   # a plain string constant of lastbook_setup.py
   "$PY" -I -B -c "import ast,sys;t=open(sys.argv[1],encoding='utf-8').read();print([n.value.value for n in ast.parse(t).body if isinstance(n,ast.Assign) and getattr(n.targets[0],'id','')==sys.argv[2]][0])" "$HEREW\\lastbook_setup.py" "$1"
 }
 VERSION="$(const VERSION)"; NAME="$(const NAME)"; TITLE="$(const TITLE)"; APP_EXE="$(const APP_EXE)"; UNINSTALLER="$(const UNINSTALLER)"; ICON="$(const ICON)"
-# They go into file names, a C header, a resource script and PyInstaller's version file: letters, digits and spaces only.
-for v in "$NAME" "$TITLE" "${APP_EXE%.exe}" "${UNINSTALLER%.exe}" "${ICON%.ico}"; do
-  [[ "$v" =~ ^[A-Za-z0-9\ ]+$ ]] || { echo "lastbook_setup.py: unexpected name '$v'" >&2; exit 1; }
+# They go into file names, a C header, a resource script and PyInstaller's version file: letters, digits, spaces and hyphens only.
+for v in "$NAME" "$TITLE" "$(const SETUP_NAME)" "${APP_EXE%.exe}" "${UNINSTALLER%.exe}" "${ICON%.ico}"; do
+  [[ "$v" =~ ^[A-Za-z0-9\ -]+$ ]] || { echo "lastbook_setup.py: unexpected name '$v'" >&2; exit 1; }
 done
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "lastbook_setup.py: unexpected VERSION '$VERSION'" >&2; exit 1; }
-SETUP="$NAME-$VERSION-Setup"
+SETUP="$(const SETUP_NAME)-$VERSION-Setup"
 OUTU="$(cygpath -u "$OUT")"
 mkdir -p "$OUTU/tmp/localappdata" "$OUTU/tmp/pyinstaller" "$OUTU/payload"
 export TEMP="$OUT\\tmp" TMP="$OUT\\tmp" LOCALAPPDATA="$OUT\\tmp\\localappdata" PYINSTALLER_CONFIG_DIR="$OUT\\tmp\\pyinstaller"

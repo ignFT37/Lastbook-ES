@@ -1,10 +1,10 @@
-> **Lastbook ES** es un fork no oficial de Lastbook adaptado a España: guías de emergencias de España y de Portugal, documentos oficiales de
+> **Lastbook ES-PT** es un fork no oficial de Lastbook adaptado a España: guías de emergencias de España y de Portugal, documentos oficiales de
 > los dos países, mapa detallado de España y del Portugal continental (o solo de España o de tu comunidad, más ligeros) e IA local que cabe en un portátil de
 > 16 GB. No tiene relación con el proyecto Lastbook.
-> Instalador para Windows en [Releases](https://github.com/ignFT37/Lastbook-ES/releases); cómo se construye, en
+> Instalador para Windows en [Releases](https://github.com/ignFT37/Lastbook-ES-PT/releases); cómo se construye, en
 > [docs/ES-RELEASE.md](docs/ES-RELEASE.md). Debajo sigue el README del proyecto original.
 >
-> *Lastbook ES is an unofficial fork of Lastbook adapted to Spain. It is not affiliated with the Lastbook project.*
+> *Lastbook ES-PT is an unofficial fork of Lastbook adapted to Spain, with Portugal in its map and guides. It is not affiliated with the Lastbook project.*
 
 # Lastbook
 

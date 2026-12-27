@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import download
 
-REMOTE = 'https://github.com/ignFT37/Lastbook-ES/releases/latest/download/manifest-v1.json'   # Lastbook ES: this fork's own releases
+REMOTE = 'https://github.com/ignFT37/Lastbook-ES-PT/releases/latest/download/manifest-v1.json'   # Lastbook ES: this fork's own releases
 SHA = re.compile(r'^[0-9a-f]{64}$')
 # The Small pack comes from Lastbook's own download site and the community maps from this fork's GitHub releases; both are pinned by size
 # and SHA-256 in the manifest the app is built with (merge() below never lets a fetched copy change them).

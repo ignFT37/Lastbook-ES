@@ -25,11 +25,11 @@ from pathlib import Path
 
 from engine.setup import download
 
-METADATA = 'https://github.com/ignFT37/Lastbook-ES/releases/latest/download/app-v1.json'
+METADATA = 'https://github.com/ignFT37/Lastbook-ES-PT/releases/latest/download/app-v1.json'
 HOSTS = frozenset({'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'})
 VER = re.compile(r'^\d{1,6}(\.\d{1,6}){0,3}$')    # Windows builds have 5 digits (10.0.26200)
 MAX_BODY = 4096
-WEBSITE = 'github.com/ignFT37/Lastbook-ES/releases'
+WEBSITE = 'github.com/ignFT37/Lastbook-ES-PT/releases'
 
 OFFLINE = 'Lastbook could not reach the internet. Everything else in Lastbook still works without it; try again when you are online.'
 

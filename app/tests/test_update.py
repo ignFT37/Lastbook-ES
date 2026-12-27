@@ -50,7 +50,7 @@ class UpdateTest(unittest.TestCase):
         self.meta(url='https://evil.example/x.dmg', sha256='0' * 64, size=1)    # anything else in the file is not read
         s = self.check()
         self.assertEqual((s['state'], s['version'], s['current'], s['website']),
-                         ('available', '1.2.0', '1.1.2', 'github.com/ignFT37/Lastbook-ES/releases'))    # Lastbook ES: its own releases
+                         ('available', '1.2.0', '1.1.2', 'github.com/ignFT37/Lastbook-ES-PT/releases'))    # Lastbook ES: its own releases
         self.assertEqual(set(s), {'state', 'version', 'current', 'website'})
 
     def test_up_to_date(self):
@@ -111,9 +111,9 @@ class UpdateTest(unittest.TestCase):
         """Lastbook ES: the fork's latest release on GitHub, never the official site, whose versions are the official app's."""
         u = update.Updater(key='mac', version='1.0.0')
         self.assertEqual((u.allowed, u.url), ({'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'},
-                                              'https://github.com/ignFT37/Lastbook-ES/releases/latest/download/app-v1.json'))
+                                              'https://github.com/ignFT37/Lastbook-ES-PT/releases/latest/download/app-v1.json'))
         for other in ('https://downloads.lastbook.org/app-v1.json', 'https://huggingface.co/app-v1.json',
-                      'https://github.com:8443/ignFT37/Lastbook-ES/releases/latest/download/app-v1.json'):
+                      'https://github.com:8443/ignFT37/Lastbook-ES-PT/releases/latest/download/app-v1.json'):
             u = update.Updater(key='mac', version='1.0.0')
             u.url = other
             u.check()

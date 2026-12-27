@@ -1,4 +1,4 @@
-# Lastbook ES: building the Windows app and its release
+# Lastbook ES-PT: building the Windows app and its release
 
 `LastbookES.exe` is Lastbook's Windows app built from this tree. It sits beside the official Lastbook without sharing its settings
 (`%APPDATA%\LastbookES`) or its library (`%LOCALAPPDATA%\LastbookES\LastbookData`). On first run it downloads what it needs:
@@ -9,7 +9,7 @@
 | The map of Spain and mainland Portugal (7.0 GB, in 4 parts), of all of Spain (5.9 GB, in 3) or of one community (50 MB to 1.9 GB) | assets of this fork's GitHub releases | size and SHA-256 in the same manifest |
 | Local AI, Gemma 4 E4B (4.8 GB), optional | Hugging Face, at a fixed revision | size and SHA-256 |
 
-People get it with `LastbookES-<version>-Setup.exe` (step 7 below).
+People get it with `Lastbook-ES-PT-<version>-Setup.exe` (step 7 below).
 
 Spain's and Portugal's own documents (`derived/spain-library`) travel inside the app: setup puts them into every library it installs,
 and a library installed by an earlier version gets them the next time the app starts
@@ -36,7 +36,7 @@ and the two hosts GitHub redirects release downloads to. `engine/setup/roots.pem
    MAPS_FROM='C:\path\to\release folder' MAPS_BASE='https://github.com/<owner>/<repo>/releases/download/<tag>' \
    SPAIN_MAP_FROM='C:\path\to\another folder' SPAIN_MAP_BASE='https://github.com/<owner>/<repo>/releases/download/<other tag>' \
    IBERIA_MAP_FROM='C:\path\to\a third folder' IBERIA_MAP_BASE='https://github.com/<owner>/<repo>/releases/download/<this tag>' \
-   SPAIN_LIBRARY='C:\path\to\derived\spain-library' APP_NAME=LastbookES APP_TITLE='Lastbook ES' \
+   SPAIN_LIBRARY='C:\path\to\derived\spain-library' APP_NAME=LastbookES APP_TITLE='Lastbook ES-PT' \
    bash packaging/build_app_windows.sh
    ```
 
@@ -52,10 +52,10 @@ and the two hosts GitHub redirects release downloads to. `engine/setup/roots.pem
    CLANG='C:\path\to\llvm-mingw-20261020-ucrt-x86_64\bin\clang.exe' bash packaging/build_setup_windows.sh
    ```
 
-   It makes `OUT\LastbookES-<version>-Setup.exe`. It installs for this user only, with no administrator prompt, into
+   It makes `OUT\Lastbook-ES-PT-<version>-Setup.exe`. It installs for this user only, with no administrator prompt, into
    `%LOCALAPPDATA%\Programs\LastbookES`, with its own Start menu shortcut, Apps & features entry (`HKCU\...\Uninstall\LastbookES`) and
-   uninstaller (`Uninstall Lastbook ES.exe`), so the official Lastbook is never touched. The names and the version come from
-   `packaging/lastbook_setup.py`. The version is Lastbook ES's own (the release tag without its "v"; 1.1.11 in v1.0.0, which still
+   uninstaller (`Uninstall Lastbook ES-PT.exe`), so the official Lastbook is never touched. The names and the version come from
+   `packaging/lastbook_setup.py`. The version is Lastbook ES-PT's own (the release tag without its "v"; 1.1.11 in v1.0.0, which still
    checked the official site): About's "Check for updates" (`engine/update.py`) reads `app-v1.json` from this fork's latest release.
 
 ## Portugal's data
@@ -73,7 +73,7 @@ The folder for `ES-PT` holds only `derived/geo/`. Its sources go apart from Spai
 
 ## Publish
 
-Upload `LastbookES-<version>-Setup.exe` and the new map files (`Lastbook-Map-ES*.zip*`) as assets of the release their base names. Each
+Upload `Lastbook-ES-PT-<version>-Setup.exe` and the new map files (`Lastbook-Map-ES*.zip*`) as assets of the release their base names. Each
 file's name, size and SHA-256 is in the manifest inside the app, so a map that changes needs a new build (of the app and the installer).
 `OUT\manifest-v1.json` goes to the release too: setup reads the latest release's copy once when it opens online, and it can add maps but
 never change a pinned one. Never publish the one inside the app instead: 1.0.1 and 1.0.2 would offer the map in parts, which they cannot
