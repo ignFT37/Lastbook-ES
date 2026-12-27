@@ -3,7 +3,7 @@
 
   PYTHONDONTWRITEBYTECODE=1 <venv python> -B app/tests/test_bridge.py [-v]
 
-Uses the made-up library in derived/app-build/testdata (no model) and a stub for chat. Never packaged."""
+Uses the made-up library in ~/LastbookES/testdata (no model) and a stub for chat. Never packaged."""
 import faulthandler, hashlib, json, os, shutil, socket, statistics, subprocess, sys, threading, time, types, unittest
 from pathlib import Path
 

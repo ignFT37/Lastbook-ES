@@ -4,7 +4,7 @@ and no household area or working name in the web/ and content/ an app build pack
 
   PYTHONDONTWRITEBYTECODE=1 <venv python> -B app/tests/test_what_ships.py [-v]
 
-Uses the made-up library in derived/app-build/testdata (no model). Never packaged."""
+Uses the made-up library in ~/LastbookES/testdata (no model). Never packaged."""
 import json, os, re, subprocess, sys, tempfile, unittest
 from pathlib import Path
 

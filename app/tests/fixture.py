@@ -1,9 +1,8 @@
-"""A small made-up library for the bridge tests. Built once under derived/app-build/testdata; holds no model."""
+"""A small made-up library for the bridge tests. Built once under ~/LastbookES/testdata; holds no model."""
 import hashlib, json, os, sqlite3, sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-DATA = ROOT / 'derived' / 'app-build' / 'testdata'
+DATA = Path.home() / 'LastbookES' / 'testdata'   # outside the checkout: 370 MB of throwaway files, and a checkout inside OneDrive would upload them all
 LIB = DATA / 'library-data'
 CANARY = b'CANARY-MUST-NEVER-BE-SERVED'
 MiB = 1024 * 1024
