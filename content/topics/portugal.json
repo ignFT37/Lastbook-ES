@@ -17,7 +17,7 @@
    "read": [
     {"doc": "pt-telefonos-emergencia",
      "label": "Teléfonos de emergencia en Portugal",
-     "note": "El 112 y los demás números (SNS 24, antivenenos, salvamento marítimo, violencia doméstica, prevención del suicidio y consulados de España), con su fuente oficial y qué decir al llamar."},
+     "note": "El 112 y los demás números (SNS 24, antivenenos, salvamento marítimo, violencia doméstica, prevención del suicidio y consulados de España), cuáles no funcionan desde un móvil español y qué decir al llamar."},
     {"doc": "es-primeros-auxilios-samur", "page": 4,
      "label": "Cómo actuar ante una emergencia",
      "note": "SAMUR-Protección Civil, en castellano: mantener la calma, protegerse y proteger al accidentado y esperar a los equipos de rescate si el lugar no es seguro."}
@@ -122,6 +122,7 @@
   }
  ],
  "limits": [
+  {"text": "Con un móvil español, los números portugueses 808, 800 y 1411 no funcionan: en una urgencia, llama al 112.", "doc": "pt-telefonos-emergencia"},
   {"text": "No cruces zonas inundadas: el agua puede arrastrarte o tapar agujeros y alcantarillas abiertas.", "doc": "pt-cheias-anepc-2026"},
   {"text": "En un terremoto, no te precipites a las escaleras ni uses nunca el ascensor.", "doc": "pt-sismos-anepc-2018", "page": 3},
   {"text": "Un terremoto muy fuerte o largo, el mar que se retira de golpe o un ruido fuerte que viene del mar pueden anunciar un tsunami: busca un punto alto.", "doc": "pt-tsunami-anepc"},
@@ -131,7 +132,7 @@
  "prepare": [
   {"doc": "pt-telefonos-emergencia",
    "label": "Guarda los teléfonos antes de viajar",
-   "note": "Los números portugueses y los de emergencia consular de España en Lisboa y Oporto."},
+   "note": "Con un móvil español te sirven el 112 y los que empiezan por +351, como los de emergencia consular de España en Lisboa y Oporto."},
   {"doc": "pt-avisos",
    "label": "Aprende a reconocer los avisos",
    "note": "El remitente del SMS oficial, los colores del IPMA y las sirenas de la costa y de las presas, en castellano."},

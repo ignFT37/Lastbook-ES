@@ -252,6 +252,17 @@ class DocumentsAbroad(unittest.TestCase):
         self.assertGreater(server.abroad_weight(flood, 'inundaciones en Oporto'), server.abroad_weight(pt, 'inundaciones en Oporto'))   # what it is about
         self.assertGreater(server.abroad_weight(pt, 'teléfono de emergencia en Oporto'), server.abroad_weight(flood, 'teléfono de emergencia en Oporto'))
 
+    def test_asked_whom_to_call_the_list_of_that_country_goes_first(self):
+        import assistant, server
+        from unittest.mock import patch
+        with patch.object(assistant, 'S', server), patch.object(assistant, 'hybrid', side_effect=lambda q, k, doc: [{'doc_id': doc}]):
+            for q in ('Un amigo quiere suicidarse, ¿a qué teléfono llamo?', 'Huele a gas, ¿a quién llamo?', '¿Qué número es el de los bomberos?'):
+                self.assertEqual([h['doc_id'] for h in assistant.phone_sheet(q)], ['es-telefonos-emergencia'], q)
+            for q in ('Estoy en Lisboa, ¿a quién llamo?', 'teléfono de emergencia en Portugal'):
+                self.assertEqual([h['doc_id'] for h in assistant.phone_sheet(q)], ['pt-telefonos-emergencia'], q)
+            for q in ('¿Cómo potabilizo agua?', '¿Cómo se llama esta seta?', 'número de litros por persona'):
+                self.assertEqual(assistant.phone_sheet(q), [], q)
+
 
 if __name__ == '__main__':
     unittest.main()
